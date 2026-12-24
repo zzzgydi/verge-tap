@@ -83,11 +83,11 @@
   .nav:hover { background:var(--well); color:var(--text) }
   .nav[aria-current=page] { background:var(--rail-tint); color:var(--accent-text) }
   .sidebar-foot { margin-top:auto; padding:12px 4px 0; display:grid; gap:12px }
-  .rates { display:grid; gap:4px; padding:4px 4px 8px; border-bottom:1px solid var(--line) }
-  .rates .row { font-size:11px; justify-content:space-between; white-space:nowrap }
-  .spark { display:block; width:100%; height:30px; margin-bottom:2px }
-  .rail-footer { display:flex; align-items:center; justify-content:space-between; gap:4px }
-  .rail-footer .btn { margin-inline-end:-2px }
+  .rail-footer { display:grid; grid-template-columns:minmax(0,1fr); gap:8px }
+  .rail-footer .btn { justify-content:flex-start; width:100%; padding-inline:8px }
+  .rail-footer .btn span { min-width:0; overflow:hidden; text-overflow:ellipsis }
+  .rail-status { display:flex; align-items:center; gap:7px; color:var(--muted); font-size:11px; padding-inline:8px; white-space:nowrap }
+  .rail-status .dot { width:6px; height:6px }
   .canvas { background:var(--pane); border:1px solid var(--line); border-radius:12px; box-shadow:var(--canvas-shadow); min-height:0; overflow:hidden }
   .page { display:flex; flex-direction:column; height:100%; min-width:0; animation:arrive var(--motion) var(--ease) both }
   @keyframes arrive { from { opacity:.5; transform:translateY(3px) } to { opacity:1; transform:translateY(0) } }
@@ -117,6 +117,7 @@
   td:first-child,th:first-child { padding-left:14px }
   td:last-child,th:last-child { padding-right:12px }
   td { height:40px; font-size:12px; overflow:hidden; text-overflow:ellipsis }
+  td:nth-child(2) { padding-right:4px }
   tbody tr { cursor:pointer }
   tbody tr:nth-child(even) { background:var(--stripe) }
   tbody tr:hover { background:var(--hover) }
@@ -173,15 +174,49 @@
   .work { display:grid; grid-template-columns:196px minmax(0,1fr); min-height:0; flex:1 }
   .group-rail { border-right:1px solid var(--line); background:var(--stripe) }
   .group-rail > .row { min-height:43px; padding:0 10px 0 14px; border-bottom:1px solid var(--line) }
-  .group { padding-right:10px; gap:4px; border-bottom:1px solid var(--line) }
+  .group { display:grid; grid-template-columns:28px minmax(0,1fr) 32px; gap:0; align-items:center; min-height:42px; border-bottom:1px solid var(--line); padding-inline:5px }
   .group.selected { background:var(--tint); box-shadow:inset 2px 0 var(--accent) }
-  .group button:not(.toggle) { height:44px; width:100%; min-width:0; padding:0 8px 0 14px; border:0; background:transparent; color:inherit; text-align:left; font-size:12px }
   .group:hover:not(.selected) { background:var(--hover) }
-  .section-head,.setting-row,.rule-row { border-bottom:1px solid var(--line); padding:12px 16px; }
+  .group-check { display:grid; place-items:center; height:34px; cursor:pointer }
+  .group-check input { accent-color:var(--accent); cursor:pointer }
+  .group .group-name { height:38px; padding:0 3px; border:0; background:transparent; text-align:left; font-size:13px }
+  .group .btn .icon { width:14px; height:14px }
+  .group .btn { color:var(--muted) }
+  .group .btn:hover { color:var(--accent-text) }
+  .rules-work,.rule-form,.value-form { display:flex; flex-direction:column; min-width:0; min-height:0 }
+  .rule-form,.value-form { flex:1 }
+  .editor-tools,.editor-foot { padding:8px 12px; flex:none }
+  .editor-tools { border-bottom:1px solid var(--line); min-height:44px }
+  .editor-foot { border-top:1px solid var(--line); min-height:49px }
+  .editor { flex:1; min-height:0; display:grid; grid-template-columns:46px minmax(0,1fr); background:var(--pane); }
+  .editor-pane { position:relative; min-height:0; min-width:0 }
+  #rule-gutter,#rule-highlight,#text-rules { font:12px/22px var(--mono); white-space:pre; tab-size:4; letter-spacing:0 }
+  #rule-gutter { overflow:hidden; background:var(--stripe); border-right:1px solid var(--line); text-align:right; color:var(--faint); padding:12px 9px 12px 4px }
+  #rule-gutter pre { font:inherit }
+  #rule-highlight,#text-rules { position:absolute; inset:0; margin:0; padding:12px; border:0; border-radius:0; width:100%; height:100%; min-height:0; overflow:scroll }
+  #rule-highlight { pointer-events:none; scrollbar-color:transparent transparent }
+  #text-rules { background:transparent; color:transparent; caret-color:var(--text); resize:none; -webkit-text-fill-color:transparent }
+  #text-rules:focus-visible { outline-offset:-2px }
+  #text-rules::selection { background:color-mix(in srgb,var(--accent) 22%,transparent) }
+  .syntax-scheme { color:var(--accent-text) }.syntax-value { color:var(--green) }.syntax-comment { color:var(--faint) }
+  .editor-errors { max-height:104px; flex:none; background:var(--stripe); }
+  .editor-errors button { display:block; width:100%; min-height:28px; padding:3px 12px; color:var(--red); border:0; background:transparent; text-align:left; font-size:12px }
+  .editor-errors button:hover { background:var(--hover) }
+  .break-list { flex:none; max-height:100px; background:var(--stripe); border-top:1px solid var(--line) }
+  .break-row { min-height:36px; padding:4px 12px; border-bottom:1px solid var(--line); font-size:12px }
+  .values-work { min-height:0; flex:1; display:grid; grid-template-columns:170px minmax(0,1fr) }
+  .value-list { border-right:1px solid var(--line); padding:8px; background:var(--stripe); display:flex; flex-direction:column; gap:4px }
+  .value-name,.settings-tab { border:0; background:transparent; text-align:left; padding:0 8px; min-height:36px; border-radius:6px; font-size:12px }
+  .value-name:hover,.settings-tab:hover { background:var(--hover) }
+  .value-name[aria-pressed=true],.settings-tab[aria-current=true] { background:var(--tint); color:var(--accent-text) }
+  #value-text { flex:1; min-height:0; margin:0; padding:12px; border:0; border-radius:0; resize:none }
+  #value-text:focus-visible { outline-offset:-2px }
+  .settings-rail { align-content:start; padding:8px }
+  .settings-tab { display:flex; align-items:center; gap:8px; white-space:nowrap }
+  .composer-address > :last-child { flex:1; min-width:0 }
+  .section-head,.setting-row { border-bottom:1px solid var(--line); padding:12px 16px; }
   .section-head { background:var(--stripe); min-height:46px }
-  .rule-row { min-height:62px; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px }
-  .rule-row:hover,.setting-row:hover { background:var(--stripe) }
-  .rule-row .description { margin-top:3px; display:flex; align-items:center; gap:8px; font-size:12px }
+  .setting-row:hover { background:var(--stripe) }
   .switch-box { display:inline-flex; align-items:center }
   .toggle { width:30px; height:17px; flex:none; border:0; border-radius:9px; background:var(--input); padding:2px; display:inline-flex; align-items:center }
   .toggle::before { content:''; width:13px; height:13px; border-radius:50%; background:#fff; box-shadow:0 1px 2px #0002; transition:transform var(--motion) var(--ease) }
@@ -194,8 +229,6 @@
   .setting-row > :first-child { min-width:0 }
   .setting-row input[type=number] { width:84px }
   .setting-row .wide-input { width:min(320px,100%) }
-  .settings-anchor { padding:0 8px; border:0; background:transparent; color:var(--muted); font-size:12px }
-  .settings-anchor:hover { color:var(--accent-text) }
   .code-split { display:grid; grid-template-columns:1fr 1fr; gap:12px }
   .code-split h3 { margin-bottom:6px }
   .mcp-play { border-bottom:1px solid var(--line); padding:16px; }
@@ -225,6 +258,7 @@
   .tooltip.open { opacity:1; visibility:visible; transform:none }
   @media(max-width:1080px) {
     .layout { grid-template-columns:148px minmax(0,1fr) }
+    .rail-footer .btn { font-size:11px; padding-inline:6px }
     .page-head,.filters { padding-inline:12px }
     .summary,.detail { padding-inline:11px }
     .tab { padding-inline:6px }
@@ -233,9 +267,9 @@
     .layout { grid-template-columns:52px minmax(0,1fr) }
     .sidebar { padding-inline:6px }
     .brand { margin-inline:6px }
-    .brand-name,.nav span,.sidebar-foot .rates,.rail-verge span:not(.dot) { display:none }
+    .brand-name,.nav span,.rail-footer .btn span,.rail-status span:last-child { display:none }
     .nav { justify-content:center; padding:0 }
-    .rail-footer { flex-direction:column; gap:8px }
+    .rail-footer .btn,.rail-status { width:32px; padding:0; justify-content:center }
     .work { grid-template-columns:138px minmax(0,1fr) }
   }
   @media(max-width:620px) {
@@ -244,6 +278,8 @@
     .search { flex:1 }
     .work { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) }
     .group-rail { border-right:0; border-bottom:1px solid var(--line); max-height:138px }
+    .settings-rail { display:flex; overflow:auto }
+    .values-work { grid-template-columns:115px minmax(0,1fr) }
     .form-grid,.code-split { grid-template-columns:1fr }
     .summary { gap:6px; padding-block:8px }
   }
@@ -255,23 +291,12 @@
   <aside class="sidebar" aria-label="侧边栏">
     <div class="brand"><span class="mark" id="brand-mark"></span><span class="brand-name">Verge Tap</span></div>
     <nav id="nav" aria-label="主导航"></nav>
-    <div class="sidebar-foot">
-      <div class="rates" aria-label="模拟实时流量">
-        <svg class="spark" viewBox="0 0 144 30" preserveAspectRatio="none" aria-hidden="true">
-          <path d="M0 27.5H144 M0 14.5H144" stroke="var(--line)" fill="none"/>
-          <path id="spark-up" stroke="var(--blue)" fill="none" stroke-width="1.1" vector-effect="non-scaling-stroke"/>
-          <path id="spark-down" stroke="var(--accent)" fill="none" stroke-width="1.35" vector-effect="non-scaling-stroke"/>
-        </svg>
-        <div class="row"><span class="violet">↓ 下载</span><span class="mono" id="rate-down"></span></div>
-        <div class="row"><span class="blue">↑ 上传</span><span class="mono" id="rate-up"></span></div>
-      </div>
-      <div class="rail-footer" id="rail-footer"></div>
-    </div>
+    <div class="sidebar-foot"><div class="rail-footer" id="rail-footer"></div></div>
   </aside>
   <main class="canvas" id="canvas">
     <section class="page" id="page-traffic" aria-labelledby="traffic-title">
       <header class="page-head">
-        <div class="row"><h1 id="traffic-title">流量抓包</h1><span id="capture-state" class="tag"></span></div>
+        <div class="row"><h1 id="traffic-title">流量</h1></div>
         <div class="commands" id="traffic-actions"></div>
       </header>
       <div class="filters row wrap">
@@ -299,8 +324,6 @@
       </div>
     </section>
     <section class="page" id="page-rules" hidden></section>
-    <section class="page" id="page-workshop" hidden></section>
-    <section class="page" id="page-mcp" hidden></section>
     <section class="page" id="page-settings" hidden></section>
   </main>
 </div>
@@ -344,10 +367,7 @@ const html = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&am
 const data = (name, value) => ' data-' + name + '="' + html(value) + '"';
 const icon = name => '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' + icons[name] + '</svg>';
 const pretty = value => JSON.stringify(value, null, 2);
-const pages = [
-  ['traffic','activity','流量抓包'], ['rules','sliders','改包与规则'], ['workshop','replay','断点与重放'],
-  ['mcp','plug','AI 与 MCP'], ['settings','settings','证书与设置'],
-];
+const pages = [['traffic','activity','流量'], ['rules','sliders','规则'], ['settings','settings','设置']];
 const filters = [
   ['all','全部'], ['api','仅接口'], ['sse','AI 流式'], ['errors','仅报错'], ['hits','已命中规则'],
 ];
@@ -357,14 +377,6 @@ const detailTabs = [
 ];
 const columns = [['id','序号'],['method','方法'],['status','状态'],['host','域名 / 路径'],['protocol','协议'],['size','大小'],['duration','耗时']];
 const methods = ['GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS','WS'];
-const ruleTypes = {
-  json:['Mock JSON','JSON 响应体','{"ok":true}'],
-  local:['替换为本地文件','文件路径','/mock/catalog.json'],
-  remote:['转发到其他地址','目标地址','https://staging.harbor.example/v1/catalog'],
-  requestHeader:['修改请求头','请求头（每行一条）','X-Debug: local'],
-  responseHeader:['修改响应头','响应头（每行一条）','Cache-Control: no-store'],
-  delay:['延迟与限速','毫秒数，或毫秒数,KB/s','500,64'],
-};
 const sensitive = /^(authorization|proxy-authorization|cookie|set-cookie|x-api-key)$/i;
 const safeHeaders = /^(content-type|content-length|cache-control|accept|authorization|cookie|set-cookie|x-api-key)$/i;
 const certificatePath = '~/Library/Application Support/verge-tap/ca-cert.pem';
@@ -390,10 +402,8 @@ const sampleDefinitions = {
   remove:{method:'DELETE', url:'https://api.harbor.example/v1/jobs/job_034', duration:115, status:204, response:null},
   note:{method:'POST', url:'https://api.harbor.example/v1/notes', duration:118, status:201, request:{title:'Trace review'}, response:{id:'note_51', saved:true}},
 };
-const statusText = {0:'已中止',101:'Switching Protocols',200:'OK',201:'Created',204:'No Content',429:'Too Many Requests',500:'Internal Server Error'};
+const statusText = {0:'已中止',101:'Switching Protocols',200:'OK',201:'Created',204:'No Content',429:'Too Many Requests',451:'Unavailable For Legal Reasons',500:'Internal Server Error',503:'Service Unavailable'};
 let groupId = 4;
-let ruleId = 4;
-let breakpointId = 1;
 let nextFlow = 100;
 let currentPage = 'traffic';
 let selected = null;
@@ -407,42 +417,38 @@ let sortDirection = -1;
 let layout = 'side';
 let proportions = {side:54,stack:45};
 let currentGroup = 1;
-let rulesMode = 'visual';
+let rulesView = 'text';
+let currentValue = 'mock.json';
+let settingsTab = 'general';
+const settingsDraft = {};
+const valueDrafts = new Map();
 let captureTimer;
 let capturing = true;
 let playbackIndex = 0;
 let flows = [];
 let groups = [
-  {id:1,name:'本地联调',enabled:true}, {id:2,name:'接口 Mock',enabled:true},
-  {id:3,name:'弱网与限速',enabled:true}, {id:4,name:'AI 调试',enabled:true},
+  {id:1,name:'接口 Mock',enabled:true,source:'# 功能开关：用 Values 替换正文和响应头\napi.harbor.example/v1/feature-flags resBody://{mock.json} resHeaders://{headers.json}'},
+  {id:2,name:'本地联调',enabled:false,source:'# 转发到预发环境\n/v1/profile https://staging.harbor.example/v1/profile'},
+  {id:3,name:'弱网测试',enabled:false,source:'/v1/orders resDelay://500 statusCode://503'},
+  {id:4,name:'断点',enabled:true,source:'/v1/session break://response'},
 ];
-let rules = [
-  {id:1,group:1,name:'本地检索服务',match:'/v1/search',kind:'remote',value:'https://staging.harbor.example/v1/search',enabled:false},
-  {id:2,group:2,name:'功能开关预览',match:'/v1/feature-flags',kind:'json',value:pretty({checkout:'preview',new_search:true,source:'verge-tap'}),enabled:true},
-  {id:3,group:3,name:'订单接口延迟 500 ms',match:'/v1/orders',kind:'delay',value:'500,64',enabled:false},
-  {id:4,group:4,name:'标记预览环境',match:'api.openai.com',kind:'requestHeader',value:'X-Tap-Preview: enabled',enabled:false},
-];
-let breakpoints = [{id:1,match:'/v1/session',stage:'response',enabled:true}];
-let composer = {method:'GET',url:sampleDefinitions.json.url,headers:'Accept: application/json',body:'',source:null};
+const ruleValues = new Map([
+  ['mock.json',pretty({checkout:'preview',new_search:true,source:'verge-tap'})],
+  ['headers.json',pretty({'X-Mock':'verge-tap','Cache-Control':'no-store'})],
+]);
 let mcpEnabled = true;
 let redactEnabled = true;
 let mcpTool = 'tap_list_flows';
 let mcpResult = null;
 let mcpSelection = null;
 let mockToken = 'tap_demo_8c4b779af320';
-const settings = {port:8787, detect:true, upstream:'auto', manual:'http://127.0.0.1:7897', owner:'Verge Tap', limit:256, certificate:false, bypass:['*.apple.com','login.bank.example','pinned.harbor.example']};
-let upstreamDraft = null;
+const settings = {port:8787, upstream:'auto', manual:'http://127.0.0.1:8080', limit:256, certificate:false, bypass:['*.apple.com','login.bank.example','pinned.harbor.example']};
 let theme = 'light';
 try { if (localStorage.getItem('verge-tap-theme') === 'dark') theme = 'dark'; } catch {}
 let dialogState = null;
 let popoverState = null;
 let toastTimer;
 let undoAction = null;
-const samples = [
-  [0.2,0.1],[1.9,0.3],[0.5,0.15],[5.4,0.7],[8.4,1.4],[3.2,0.8],[0.7,0.4],[2.2,0.6],
-  [1.6,0.2],[7.9,1.1],[4.3,0.8],[2.1,0.5],[3.4,0.9],[0.6,0.2],[5.2,0.6],[6.4,1.2],
-];
-
 function button(action, label, glyph = '', options = {}) {
   const {className='', attrs='', iconOnly=false} = options;
   return '<button type="button" class="btn ' + className + (iconOnly ? ' square' : '') + '" data-action="' + action + '"' +
@@ -525,22 +531,32 @@ function flowUrl(value, allowed = ['http:','https:','ws:','wss:']) {
 function parseJson(value) {
   try { return JSON.parse(value); } catch { throw new Error('JSON 格式有误，请检查引号、括号和逗号'); }
 }
-function validateRule(kind, value) {
-  if (!value.trim()) throw new Error('请填写规则内容');
-  if (kind==='json') parseJson(value);
-  if (kind==='remote') flowUrl(value,['http:','https:']);
-  if (kind==='requestHeader' || kind==='responseHeader') parseHeaders(value);
-  if (kind==='delay' && !/^\d{1,5}(?:\s*,\s*[1-9]\d{0,5})?$/.test(value)) throw new Error('请输入毫秒数，或「毫秒数,KB/s」，例如 500,64');
-}
 function hostPattern(host, pattern) {
   if (pattern.startsWith('*.')) return host.endsWith(pattern.slice(1));
   return host === pattern;
 }
-function matches(pattern, flow) {
-  if (pattern.startsWith('/')) return flow.path.startsWith(pattern);
-  if (/^[\w.*-]+$/.test(pattern)) return hostPattern(flow.host,pattern.toLowerCase());
-  return flow.url.toLowerCase().includes(pattern.toLowerCase());
+function ruleMatch(pattern, url) {
+  const exact = pattern.startsWith('$');
+  const raw = exact ? pattern.slice(1) : pattern;
+  const reference = raw.startsWith('//') ? raw.slice(2) : raw;
+  const actualPath = url.pathname+url.search;
+  let expectedPath = reference;
+  if (!reference.startsWith('/')) {
+    const scheme = reference.match(/^([a-z]+:)\/\//i)?.[1].toLowerCase();
+    if (scheme && scheme!==url.protocol) return null;
+    const hostAndPath = scheme ? reference.slice(scheme.length+2) : reference;
+    const boundary = hostAndPath.search(/[/?]/);
+    const host = (boundary<0 ? hostAndPath : hostAndPath.slice(0,boundary)).toLowerCase();
+    if (!(host.startsWith('*.') ? hostPattern(url.hostname,host) : host===url.host || host===url.hostname)) return null;
+    expectedPath = boundary<0 ? '' : hostAndPath.slice(boundary);
+  }
+  if (exact) return actualPath===(expectedPath || '/') ? '' : null;
+  if (!actualPath.startsWith(expectedPath)) return null;
+  const rest = actualPath.slice(expectedPath.length);
+  if (expectedPath && rest && !expectedPath.includes('?') && !expectedPath.endsWith('/') && !/^[/?]/.test(rest)) return null;
+  return rest;
 }
+
 function pathAndHost(rawUrl) {
   const url = flowUrl(rawUrl);
   return {host:url.hostname,path:url.pathname+url.search};
@@ -559,7 +575,7 @@ function sourceSpec(definition) {
   if (base.request && typeof base.request !== 'string') base.request = JSON.stringify(base.request);
   return base;
 }
-function buildFlow(inputSpec) {
+function buildFlow(inputSpec, actions = matchingActions(inputSpec.url)) {
   const spec = sourceSpec(inputSpec);
   const {host,path} = pathAndHost(spec.url);
   const protocol = spec.protocol || (spec.method==='WS' ? 'WS' : 'H2');
@@ -584,16 +600,12 @@ function buildFlow(inputSpec) {
     Object.assign(flow,{format:'—', body:'', frames:[], request:'', requestHeaders:{}, responseHeaders:{}, size:0});
     return flow;
   }
-  if (spec.breakpointStage==='request') flow.requestHeaders = spec.breakpointHeaders;
-  if (flow.status!==0) {
-    for (const rule of rules) {
-      if (rule.enabled && groups.some(group => group.id===rule.group && group.enabled) && matches(rule.match,flow)) applyRule(rule,flow);
-    }
-  }
-  if (spec.breakpointStage==='response') replaceBody(flow,spec.breakpointBody,'application/json');
-  if (flow.status===0) { replaceBody(flow,'','—'); flow.responseHeaders = {}; }
-  else if (flow.format!=='—') flow.responseHeaders = mergeHeaders(flow.responseHeaders,{'Content-Length':String(flow.size)});
+  for (const rule of actions) applyRule(rule,flow);
+  finalizeBodyHeaders(flow);
   return flow;
+}
+function finalizeBodyHeaders(flow) {
+  if (flow.format!=='—') flow.responseHeaders = mergeHeaders(flow.responseHeaders,{'Content-Length':String(flow.size)});
 }
 function replaceBody(flow, body, format) {
   Object.assign(flow,{body,format,frames:[],size:formatByteLength(body)});
@@ -601,41 +613,46 @@ function replaceBody(flow, body, format) {
   flow.responseHeaders = mergeHeaders(flow.responseHeaders,{'Content-Type':format});
 }
 function applyRule(rule, flow) {
-  flow.matches.push({name:rule.name,kind:rule.kind});
-  switch (rule.kind) {
-    case 'json':
-      flow.status = 200;
-      replaceBody(flow,rule.value,'application/json');
+  const {kind,value,name,group} = rule;
+  flow.matches.push({name,group,kind});
+  switch (kind) {
+    case 'body': {
+      let format = 'text/plain; charset=utf-8';
+      try { JSON.parse(value); format = 'application/json'; } catch {}
+      replaceBody(flow,value,format);
       break;
+    }
     case 'local':
-      flow.status = 200;
-      if (rule.value.toLowerCase().endsWith('.json')) replaceBody(flow,pretty({source:'map-local', file:rule.value, items:[{id:'local-01', available:true}]}),'application/json');
-      else replaceBody(flow,'Verge Tap 本地文件预览\n'+rule.value,'text/plain; charset=utf-8');
+      if (rule.reference) replaceBody(flow,value,rule.reference.toLowerCase().endsWith('.json') ? 'application/json' : 'text/plain; charset=utf-8');
+      else if (value.toLowerCase().endsWith('.json')) replaceBody(flow,pretty({source:'map-local', file:value, items:[{id:'local-01', available:true}]}),'application/json');
+      else replaceBody(flow,'本地文件预览\n'+value,'text/plain; charset=utf-8');
       break;
-    case 'remote':
-      flow.redirect = rule.value;
-      replaceBody(flow,pretty({source:'map-remote', upstream:rule.value, ok:true}),'application/json');
+    case 'remote': {
+      const [tail, query] = rule.rest.split(/\?(.*)/s);
+      const url = new URL(value);
+      if (tail && tail!=='/') url.pathname = url.pathname.replace(/\/$/,'')+'/'+tail.replace(/^\//,'');
+      if (query) url.search += (url.search ? '&' : '?')+query;
+      flow.redirect = url.href;
+      replaceBody(flow,pretty({source:'map-remote', upstream:flow.redirect, ok:true}),'application/json');
       break;
-    case 'requestHeader': flow.requestHeaders = mergeHeaders(flow.requestHeaders,parseHeaders(rule.value)); break;
+    }
+    case 'proxy': flow.proxy = value; flow.route = '规则指定代理'; break;
+    case 'requestHeader': flow.requestHeaders = mergeHeaders(flow.requestHeaders,value); break;
     case 'responseHeader': {
-      flow.responseHeaders = mergeHeaders(flow.responseHeaders,parseHeaders(rule.value));
-      const contentType = Object.entries(flow.responseHeaders).find(([name]) => name.toLowerCase()==='content-type');
+      flow.responseHeaders = mergeHeaders(flow.responseHeaders,value);
+      const contentType = Object.entries(value).find(([header])=>header.toLowerCase()==='content-type');
       if (contentType) flow.format = contentType[1];
       break;
     }
-    case 'delay': {
-      const [delay,rate] = rule.value.split(',').map(Number);
-      const transfer = rate ? Math.ceil(flow.size / (rate * 1024) * 1000) : 0;
-      flow.duration += delay+transfer;
-      flow.timing[2] += delay;
-      flow.timing[3] += transfer;
-      if (flow.frames.length) flow.frames = flow.frames.map(frame => ({...frame,offset:frame.offset+delay+Math.round(transfer*frame.offset/1282)}));
+    case 'status': flow.status = value; break;
+    case 'delay':
+      flow.duration += value;
+      flow.timing[2] += value;
+      flow.frames = flow.frames.map(frame=>({...frame,offset:frame.offset+value}));
       break;
-    }
   }
 }
-function addFlow(spec, reveal = false, requestedTab) {
-  const flow = buildFlow(spec);
+function recordFlow(flow, reveal = false, requestedTab) {
   flows.unshift(flow);
   if (flows.length>240) flows.pop();
   if (reveal) {
@@ -655,7 +672,7 @@ function addFlow(spec, reveal = false, requestedTab) {
 }
 function routeName() {
   if (settings.upstream==='manual') return '手动上游';
-  if (settings.upstream==='auto' && settings.detect) return '经 Verge 出站';
+  if (settings.upstream==='auto') return '自动识别本机代理';
   return '直连';
 }
 function proxyAddress() { return '127.0.0.1:' + settings.port; }
@@ -663,7 +680,7 @@ function mcpAddress() { return 'http://127.0.0.1:' + mockMcpPort + '/mcp'; }
 function seedFlows() {
   const order = ['socket','json','note','image','update','unavailable','remove','catalog','json','mock','error','stream'];
   order.forEach((type,index) => {
-    const flow = buildFlow(sampleDefinitions[type]);
+    const flow = buildFlow(sampleDefinitions[type],matchingActions(sampleDefinitions[type].url).filter(rule=>rule.kind!=='break'));
     flow.created -= (order.length-index)*2600;
     flows.unshift(flow);
   });
@@ -675,54 +692,30 @@ function renderNav() {
   $('nav').innerHTML = pages.map(([id,glyph,label]) => '<button type="button" class="nav" data-action="nav"' + data('value',id) +
     ' aria-label="' + label + '"' + data('tooltip',label) + (id===currentPage ? ' aria-current="page"' : '') + '>' + icon(glyph) + '<span>' + label + '</span></button>').join('');
 }
-function vergeButton(rail = false) {
-  const routed = routeName()==='经 Verge 出站';
-  return '<button type="button" class="btn compact capsule ' + (rail ? 'rail-verge' : '') + '" data-action="verge" aria-label="Verge 联动" aria-expanded="false" title="Verge 联动">' +
-    '<span class="dot ' + (routed ? 'ok' : 'faint') + '"></span><span>' + (rail ? (routed ? '已串联 Verge' : '未串联 Verge') : 'Verge 联动') + '</span>' + (rail ? '' : icon('chevron')) + '</button>';
-}
 function renderRail() {
-  const isDark = theme==='dark';
-  $('rail-footer').innerHTML = vergeButton(true) + button('theme',isDark ? '切换浅色主题' : '切换深色主题',isDark ? 'sun' : 'moon',{className:'compact ghost',iconOnly:true});
-  updateRates();
-}
-function smoothLine(values) {
-  const points = values.map((value,index) => [144*index/(values.length-1),28-Math.min(25,value*2.5)]);
-  return points.slice(1).reduce((path,[x,y],index) => {
-    const [oldX,oldY] = points[index];
-    const mid = (x+oldX)/2;
-    return path + 'C' + mid + ',' + oldY + ' ' + mid + ',' + y + ' ' + x + ',' + y;
-  },'M'+points[0].join(','));
-}
-function updateRates() {
-  const [down,up] = capturing ? samples.at(-1) : [0,0];
-  $('rate-down').textContent = down.toFixed(1)+' KB/s';
-  $('rate-up').textContent = up.toFixed(1)+' KB/s';
-  $('spark-down').setAttribute('d',smoothLine(samples.map(pair => pair[0])));
-  $('spark-up').setAttribute('d',smoothLine(samples.map(pair => pair[1]*2.2)));
+  $('rail-footer').innerHTML = '<button type="button" class="btn compact mono" aria-label="复制代理地址" data-tooltip="复制代理地址" data-action="copy-proxy">'+icon('copy')+'<span>'+proxyAddress()+'</span></button>'+
+    '<div class="rail-status" aria-label="'+(capturing ? '模拟抓包中' : '抓包已暂停')+'"><span class="dot '+(capturing ? 'ok' : 'faint')+'"></span><span>'+(capturing ? '模拟抓包中' : '已暂停')+'</span></div>';
 }
 function scheduleCapture() {
   clearTimeout(captureTimer);
   if (!capturing) return;
-  captureTimer = setTimeout(() => {
-    const sequence = ['json','stream','socket','image','mock','unavailable','catalog','error','update','remove','note'];
-    const flow = addFlow(sampleDefinitions[sequence[playbackIndex++%sequence.length]]);
-    const speed = flow.size ? Math.min(9.5,flow.size/1024+Math.random()*2.5) : Math.random()*.5;
-    samples.shift();
-    samples.push([speed,.2 + Math.min(1.6,flow.request.length/200+Math.random()*.35)]);
-    updateRates();
+  captureTimer = setTimeout(()=>{
+    const sequence = ['stream','socket','image','mock','unavailable','catalog','error','update','remove','note'];
+    const spec = sampleDefinitions[sequence[playbackIndex++%sequence.length]];
+    const actions = matchingActions(spec.url);
+    const points = breakpointStages(actions);
+    if (!points.length) recordFlow(buildFlow(spec,actions));
+    else if (currentPage==='traffic' && !dialogState && !popoverState) intercept(buildFlow(spec,actions),points);
     scheduleCapture();
   },1800+Math.random()*1200);
 }
 function renderCaptureTools() {
-  const state = $('capture-state');
-  state.className = 'tag ' + (capturing ? 'ok' : '');
-  state.innerHTML = '<span class="dot"></span>' + (capturing ? '模拟抓包中' : '已暂停');
   $('traffic-actions').innerHTML =
-    button('capture',capturing ? '暂停抓包' : '开始抓包',capturing ? 'pause' : 'play',{className:capturing ? '' : 'primary'}) +
-    '<button type="button" class="btn primary" data-action="samples" aria-haspopup="menu" aria-expanded="false">' + icon('bolt') + '发送测试请求' + icon('chevron') + '</button>' +
-    button('copy-proxy',proxyAddress(),'copy',{className:'compact capsule mono',attrs:data('tooltip','复制代理地址')}) + vergeButton();
+    button('capture',capturing ? '暂停抓包' : '开始抓包',capturing ? 'pause' : 'play')+
+    '<button type="button" class="btn" data-action="samples" aria-haspopup="menu" aria-expanded="false">'+icon('bolt')+'发送测试请求'+icon('chevron')+'</button>'+
+    button('composer','新建请求','plus',{className:'primary'});
   $('list-tools').innerHTML =
-    button('layout',layout==='side' ? '切换上下分栏' : '切换左右分栏',layout==='side' ? 'rows' : 'cols',{className:'compact ghost',iconOnly:true}) +
+    button('layout',layout==='side' ? '切换上下分栏' : '切换左右分栏',layout==='side' ? 'rows' : 'cols',{className:'compact ghost',iconOnly:true})+
     button('clear','清空列表','trash',{className:'compact ghost',iconOnly:true});
 }
 function visibleFlows() {
@@ -732,7 +725,7 @@ function visibleFlows() {
     if (listFilter==='sse' && !flow.frames.length) return false;
     if (listFilter==='errors' && flow.status!==0 && flow.status<400) return false;
     if (listFilter==='hits' && !flow.matches.length) return false;
-    return !search || [flow.url,flow.method,flow.protocol,flow.status,flow.id,...flow.matches.map(rule=>rule.name)].some(value=>String(value).toLowerCase().includes(search));
+    return !search || [flow.url,flow.method,flow.protocol,flow.status,flow.id,...flow.matches.map(rule=>rule.group+' '+rule.name)].some(value=>String(value).toLowerCase().includes(search));
   }).sort((a,b) => {
     const left = a[sortKey], right = b[sortKey];
     const difference = typeof left==='number' ? left-right : left.localeCompare(right);
@@ -761,9 +754,9 @@ function renderRows() {
   const keep = viewport.scrollTop;
   $('flow-rows').innerHTML = list.map(flow => {
     let annotation = '';
-    if (flow.matches.length) annotation = '<span class="hit"'+data('tooltip',flow.matches.map(rule=>rule.name).join('、'))+'>'+icon('bolt')+flow.matches.length+'</span>';
+    if (flow.note.includes('断点')) annotation = '<span class="tag warn">断点</span>';
+    else if (flow.matches.length) annotation = '<span class="hit"'+data('tooltip',[...new Set(flow.matches.map(rule=>rule.group))].join('、'))+'>'+icon('bolt')+flow.matches.length+'</span>';
     else if (flow.bypass) annotation = '<span class="tag">直通</span>';
-    else if (flow.note.includes('断点')) annotation = '<span class="tag">断点</span>';
     return '<tr data-action="flow"' + data('id',flow.id) + ' aria-selected="' + (flow.id===selected?.id) + '"><td class="mono faint">' + flow.id + '</td><td>' +
       methodTag(flow.method) + '</td><td class="mono '+codeStatus(flow.status)+'" title="'+html(statusText[flow.status] || flow.status)+'">' + (flow.status || '中止') + '</td><td>' +
       '<div class="destination"><div class="truncate"'+data('tooltip',flow.url)+'><strong class="truncate">'+html(flow.host)+'</strong><span class="path truncate mono">'+html(flow.path)+'</span></div>'+annotation+'</div></td>'+
@@ -794,9 +787,9 @@ function renderInspector() {
     '<div class="summary-url mono">'+html(url)+'</div>'+
     '<div class="timeline" role="img" aria-label="'+html(phases.map((name,index)=>name+' '+timing[index]+' ms').join('，'))+'">'+timing.map((time,index)=>time ? '<span class="phase-'+index+'" style="flex:'+time+'" title="'+phases[index]+' '+time+' ms"></span>' : '').join('')+'</div>'+
     '<div class="legend">'+phases.map((name,index)=>'<span><i class="dot phase-'+index+'"></i>'+name+' <code>'+timing[index]+' ms</code></span>').join('')+'</div>'+
-    '<div class="row wrap">'+button('replay','重放','replay',{className:'compact',attrs:data('id',id)})+
+    '<div class="row wrap">'+button('composer','编辑并重发','replay',{className:'compact',attrs:data('id',id)})+
     button('copy-curl','复制 cURL','terminal',{className:'compact',attrs:data('id',id)})+
-    button('rule-edit','新建规则','plus',{className:'compact',attrs:data('flow',id)})+
+    button('rule-from-flow','新建规则','plus',{className:'compact',attrs:data('id',id)})+
     button('flow-menu','请求操作','dots',{className:'compact ghost',attrs:data('id',id)+' aria-haspopup="menu"',iconOnly:true})+'</div>';
   $('tabs').innerHTML = detailTabs.map(([key,name]) => '<button class="tab" id="tab-'+key+'" type="button" role="tab" aria-controls="detail" aria-selected="false" data-action="detail-tab"'+data('value',key)+'>'+name+'</button>').join('')+'<span class="tab-indicator" aria-hidden="true"></span>';
   selectTab(activeTab,false);
@@ -893,9 +886,10 @@ function renderDetail() {
       const metadata = [['域名',flow.host],['路径',flow.path],['协议',flow.protocol],['响应类型',flow.format],['响应大小',flow.bypass ? '—' : bytes(flow.size)],
         ['出站',flow.route],['记录时间',new Date(flow.created).toLocaleTimeString('zh-CN',{hour12:false})]];
       if (flow.redirect) metadata.push(['转发目标',flow.redirect]);
+      if (flow.proxy) metadata.push(['转发代理',flow.proxy]);
       if (flow.bypass) metadata.push(['直通','只记录连接信息']);
       if (flow.note) metadata.push(['来源',flow.note]);
-      const label = flow.matches.length ? '<div class="stack"><h3>命中的改包规则</h3>'+kv(flow.matches.map(rule=>[ruleTypes[rule.kind][0],rule.name]),false)+'</div>' : '';
+      const label = flow.matches.length ? '<div class="stack"><h3>命中的改包规则</h3>'+kv(flow.matches.map(rule=>[rule.name,rule.group]),false)+'</div>' : '';
       content = '<h3>连接信息</h3>'+kv(metadata)+label;
       break;
     }
@@ -920,8 +914,6 @@ function navigate(page, focus = false) {
   if (page==='traffic') {
     renderCaptureTools(); renderFilters(); renderColumns(); renderRows(); renderInspector(); updateSplit();
   } else if (page==='rules') renderRules();
-  else if (page==='workshop') renderWorkshop();
-  else if (page==='mcp') renderMcp();
   else renderSettings();
   if (focus) $('nav').querySelector('[aria-current="page"]')?.focus();
 }
@@ -943,182 +935,352 @@ function resizeSplit(value) {
 }
 
 
-const ruleSchemes = {json:'resBody',local:'file',remote:'proxy',requestHeader:'reqHeaders',responseHeader:'resHeaders',delay:'resDelay'};
-function ruleSource(groupRules) {
-  return groupRules.map(rule => JSON.stringify(rule.match)+' '+ruleSchemes[rule.kind]+'://'+JSON.stringify(rule.value)+
-    ' # '+JSON.stringify(rule.name)+(rule.enabled ? '' : ' [停用]')).join('\n');
+const ruleSnippets = [
+  ['本地文件','/v1/catalog file:///mock/catalog.json'],
+  ['响应正文','/v1/feature-flags resBody://{mock.json}'],
+  ['响应头','/v1/feature-flags resHeaders://{headers.json}'],
+  ['请求头','/v1/feature-flags reqHeaders://X-Debug=local'],
+  ['响应延迟','/v1/feature-flags resDelay://500'],
+  ['状态码','/v1/feature-flags statusCode://503'],
+  ['代理转发','/v1/catalog proxy://127.0.0.1:7897'],
+  ['网址转发','/v1/catalog https://staging.harbor.example/v1/catalog'],
+  ['断点','/v1/session break://response'],
+];
+const ruleKinds = {file:'local',resbody:'body',resheaders:'responseHeader',reqheaders:'requestHeader',resdelay:'delay',statuscode:'status',proxy:'proxy',http:'remote',https:'remote',break:'break'};
+const disabledBreakPrefix = '# 暂停断点 ';
+function ruleTokens(line) {
+  const pattern = /(?:[^\s"'()]|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:[^()"']|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')*\))+/gy;
+  const tokens = [];
+  let position = 0;
+  while (position<line.length) {
+    while (/\s/.test(line[position] || '')) position++;
+    if (position>=line.length || line[position]==='#') break;
+    pattern.lastIndex = position;
+    const token = pattern.exec(line);
+    if (!token || (pattern.lastIndex<line.length && !/\s/.test(line[pattern.lastIndex]))) throw new Error('请检查引号或括号');
+    tokens.push(token[0]);
+    position = pattern.lastIndex;
+  }
+  return tokens;
 }
-function readRuleSource(source, group) {
-  const parsed = [];
-  const schemeToType = Object.fromEntries(Object.entries(ruleSchemes).map(([type, scheme])=>[scheme,type]));
-  source.split('\n').forEach((original,index) => {
-    const line = original.trim();
-    if (!line || line.startsWith('#')) return;
-    const match = line.match(/^("(?:[^"\\]|\\.)*"|\S+)\s+([a-zA-Z]+):\/\/("(?:[^"\\]|\\.)*"|[^\s#]+)(?:\s+#\s*("(?:[^"\\]|\\.)*"))?(?:\s+\[(停用)\])?$/);
-    const kind = match && Object.hasOwn(schemeToType,match[2]) ? schemeToType[match[2]] : null;
-    if (!kind) throw new Error('第 '+(index+1)+' 行格式有误，请检查匹配条件、动作和参数');
-    const quoted = value => value.startsWith('"') ? parseJson(value) : value;
-    const pattern = quoted(match[1]);
-    const value = quoted(match[3]);
-    if (!pattern.trim()) throw new Error('第 '+(index+1)+' 行缺少匹配条件');
-    try { validateRule(kind,value); } catch (error) { throw new Error('第 '+(index+1)+' 行：'+error.message); }
-    parsed.push({group,name:match[4] ? quoted(match[4]) : ruleTypes[kind][0],match:pattern,kind,value,enabled:!match[5]});
-  });
-  return parsed;
+function ruleLiteral(value) {
+  if (value.startsWith('"')) return parseJson(value);
+  if (value.startsWith("'") || value.startsWith('(')) return value.slice(1,-1);
+  return value;
 }
-const textDrafts = new Map();
-function renderRules() {
-  const group = groups.find(item=>item.id===currentGroup);
-  const entries = rules.filter(rule=>rule.group===currentGroup);
-  const controls = segment('规则模式','rules-mode',[['visual','可视化规则'],['text','文本规则']],rulesMode)+button('rule-edit','新建规则','plus',{className:'primary'});
-  const groupList = groups.map(item=>'<div class="group row '+(item.id===group.id ? 'selected' : '')+'"><button type="button" data-action="group-select"'+data('id',item.id)+
-    ' aria-pressed="'+(item.id===group.id)+'" class="truncate" title="'+html(item.name)+'">'+html(item.name)+'</button>'+toggle('group-toggle','启用'+item.name,item.enabled,data('id',item.id))+'</div>').join('');
-  const entriesHtml = entries.map(rule=>'<div class="rule-row">'+toggle('rule-toggle','启用'+rule.name,rule.enabled,data('id',rule.id))+
-    '<div class="truncate"><h3 class="truncate">'+html(rule.name)+'</h3><div class="description muted"><span class="tag">'+ruleTypes[rule.kind][0]+'</span><span class="mono truncate" title="'+html(rule.match)+'">'+html(rule.match)+'</span></div></div><div class="row">'+
-    button('rule-edit','编辑 '+rule.name,'edit',{className:'compact ghost',attrs:data('id',rule.id),iconOnly:true})+
-    button('rule-delete','删除 '+rule.name,'trash',{className:'compact ghost danger',attrs:data('id',rule.id),iconOnly:true})+'</div></div>').join('');
-  const textEditor = '<form id="text-rules-form" class="form-body stack"><p class="small muted">每行一条规则，依次写匹配条件和动作。带空格的内容请加双引号。</p>'+
-    '<pre class="code">/v1/catalog file://"/mock/catalog.json"\n/v1/orders resDelay://500,64</pre>'+
-    field('规则文本',textarea('source',textDrafts.get(currentGroup) ?? ruleSource(entries),'rows="10" maxlength="32000" id="text-rules"'))+
-    '<small class="form-error" role="alert" id="text-rules-error"></small><div class="row"><button type="submit" class="btn primary">应用文本规则</button>'+button('text-reset','恢复已保存版本','replay')+'</div></form>';
-  $('page-rules').innerHTML = header('改包与规则',controls)+'<div class="work"><aside class="group-rail scroll" aria-label="规则分组"><div class="row spread"><h3>分组</h3>'+
-    button('group-new','新建分组','plus',{iconOnly:true,className:'compact ghost'})+'</div>'+groupList+'</aside><div class="scroll">'+
-    sectionHead(html(group.name),'<span class="small muted">'+entries.length+' 条规则'+(group.enabled ? '' : '　已停用')+'</span>')+
-    (rulesMode==='text' ? textEditor : entriesHtml || empty('这个分组还没有规则','可以新建规则，也可以在抓包记录上右键创建','sliders'))+'</div></div>';
-}
-function ruleEditor(rule, flow) {
-  const initial = rule || {name:flow ? '修改 '+flow.path.split('?')[0] : '',match:flow?.path.split('?')[0] || '',kind:'json',value:'',group:currentGroup,enabled:true};
-  openDialog({title:rule ? '编辑规则' : '新建规则',drawer:true,submit:rule ? '保存修改' : '创建规则',
-    content:field('规则名称',input('name',initial.name,'required maxlength="80" placeholder="例如：替换商品列表"'))+
-      '<div class="form-grid">'+field('分组',select('group',groups.map(group=>[String(group.id),group.name]),String(initial.group)))+
-      field('规则动作',select('kind',Object.entries(ruleTypes).map(([id,entry])=>[id,entry[0]]),initial.kind,'id="rule-kind"'))+'</div>'+
-      field('匹配域名、路径或网址',input('match',initial.match,'required maxlength="300" placeholder="api.harbor.example 或 /v1/catalog"'))+
-      '<label class="field"><span id="rule-value-label">'+ruleTypes[initial.kind][1]+'</span>'+textarea('value',initial.value,'required maxlength="16000" id="rule-value" placeholder="'+html(ruleTypes[initial.kind][2])+'"')+'</label>'+
-      '<label class="row small"><input type="checkbox" name="enabled" '+(initial.enabled ? 'checked' : '')+'> 保存后启用</label>',
-    onSubmit(form) {
-      const name = required(form.get('name'),'请填写规则名称');
-      const match = required(form.get('match'),'请填写匹配条件');
-      const kind = form.get('kind');
-      const value = form.get('value').trim();
-      const group = Number(form.get('group'));
-      validateRule(kind,value);
-      const saved = {id:rule?.id || ++ruleId,group,name,match,kind,value,enabled:form.has('enabled')};
-      if (rule) rules = rules.map(item=>item.id===rule.id ? saved : item);
-      else rules.push(saved);
-      if (currentPage==='rules') {
-        currentGroup = group;
-        rulesMode = 'visual';
-        renderRules();
+function compileRules(source, values = ruleValues) {
+  const entries = [], errors = new Map();
+  source.split('\n').forEach((line,index)=>{
+    try {
+      const tokens = ruleTokens(line);
+      if (!tokens.length) return;
+      const rawPattern = ruleLiteral(tokens.shift());
+      if (!tokens.length || !rawPattern) throw new Error('请填写匹配条件和至少一个动作');
+      if (!/^(?:\$)?(?:\/(?!\/)[^\s]*|(?:(?:https?:|wss?:)?\/\/)?(?:\*\.)?(?:\[[0-9a-f:]+\]|[a-z0-9.-]+)(?::\d+)?(?:[/?][^\s]*)?)$/i.test(rawPattern)) {
+        throw new Error('请输入域名、路径或网址作为匹配条件');
       }
-      toast(rule ? '规则已更新' : '规则已创建');
-    },
+      const actions = tokens.map(token=>{
+        const operation = token.match(/^([a-z]+):\/\/(.*)$/i);
+        const scheme = operation?.[1].toLowerCase();
+        const kind = Object.hasOwn(ruleKinds,scheme) ? ruleKinds[scheme] : undefined;
+        if (!kind) throw new Error('原型暂不支持该动作：'+token);
+        if (kind==='remote') return {kind,name:scheme+'://',value:flowUrl(token,['http:','https:']).href};
+        const raw = operation[2];
+        const reference = raw.match(/^\{([^{}]+)\}$/);
+        if (reference && !values.has(reference[1])) throw new Error('Values 缺少 {'+reference[1]+'}');
+        const value = reference ? values.get(reference[1]) : ruleLiteral(raw);
+        if (!value.trim() && kind!=='break' && kind!=='body') throw new Error(operation[1]+':// 缺少参数');
+        return {kind,name:operation[1]+'://',value:parseRuleValue(kind,value),reference:reference?.[1]};
+      });
+      entries.push({pattern:rawPattern,actions});
+    } catch (error) { errors.set(index+1,error.message); }
   });
+  return {entries,errors};
+}
+function parseRuleValue(kind,value) {
+  const trimmed = value.trim();
+  if (kind==='break') {
+    if (trimmed && !['request','response'].includes(trimmed)) throw new Error('断点参数可用 request 或 response');
+    return trimmed || 'response';
+  }
+  if (kind==='status') {
+    if (!/^[1-5]\d{2}$/.test(trimmed)) throw new Error('状态码应在 100 至 599 之间');
+    return Number(trimmed);
+  }
+  if (kind==='delay') {
+    if (!/^\d{1,6}$/.test(trimmed)) throw new Error('延迟应为 0 至 999999 毫秒');
+    return Number(trimmed);
+  }
+  if (kind==='requestHeader' || kind==='responseHeader') {
+    if (trimmed.startsWith('{')) {
+      const object = parseJson(trimmed);
+      if (!object || Array.isArray(object) || typeof object!=='object' || Object.values(object).some(item=>item!==null && typeof item==='object')) {
+        throw new Error('Header Values 应为字段名和标量值组成的 JSON 对象');
+      }
+      return parseHeaders(Object.entries(object).map(([name,item])=>name+': '+String(item ?? '')).join('\n'));
+    }
+    const lines = /^[^:\s=]+=/.test(trimmed) && !trimmed.includes('\n')
+      ? [...new URLSearchParams(trimmed)].map(([key,item])=>key+': '+item)
+      : trimmed.split('\n').map(line=>line.replace(/^([^:\s=]+)=/,'$1: '));
+    return parseHeaders(lines.join('\n'));
+  }
+  if (kind==='proxy') {
+    const address = flowUrl('http://'+trimmed,['http:']);
+    if (!/:\d+$/.test(trimmed) || address.pathname!=='/' || address.search || address.hash) throw new Error('请填写代理主机和端口');
+    return trimmed;
+  }
+  return value;
+}
+function refreshRules() {
+  for (const group of groups) group.compiled = compileRules(group.source).entries;
+}
+function matchingActions(url) {
+  const target = flowUrl(url);
+  if (settings.bypass.some(pattern=>hostPattern(target.hostname,pattern))) return [];
+  const actions = [];
+  const used = new Set();
+  for (const group of groups) {
+    if (!group.enabled) continue;
+    for (const entry of group.compiled) {
+      const rest = ruleMatch(entry.pattern,target);
+      if (rest===null) continue;
+      for (const action of entry.actions) {
+        const kind = action.kind==='local' || action.kind==='remote' ? 'forward' : action.kind;
+        const key = kind==='break' ? kind+':'+action.value : kind;
+        if (used.has(key)) continue;
+        used.add(key);
+        actions.push({...action, group:group.name, rest});
+      }
+    }
+  }
+  return actions;
 }
 function required(value,message) {
   const trimmed = value.trim();
   if (!trimmed) throw new Error(message);
   return trimmed;
 }
-function groupEditor() {
-  openDialog({title:'新建规则分组',submit:'创建分组',content:field('分组名称',input('name','','required maxlength="40" placeholder="例如：支付联调"')),
+function currentRuleGroup() { return groups.find(group=>group.id===currentGroup); }
+function renderRules() {
+  const group = currentRuleGroup();
+  const controls = button('point-test','模拟命中断点','bolt')+button('group-new','新建分组','plus',{className:'primary'});
+  const groupList = groups.map(item=>'<div class="group '+(item.id===currentGroup ? 'selected' : '')+'"><label class="group-check"><input type="checkbox" data-group-check="'+item.id+'" aria-label="启用'+html(item.name)+'" '+(item.enabled ? 'checked' : '')+'></label>'+
+    '<button type="button" class="group-name truncate" data-action="group-select"'+data('id',item.id)+' aria-pressed="'+(item.id===currentGroup)+'">'+html(item.name)+'</button>'+
+    button('group-menu','管理 '+item.name,'dots',{className:'compact ghost',attrs:data('id',item.id),iconOnly:true})+'</div>').join('');
+  $('page-rules').innerHTML = header('规则',controls)+'<div class="work"><aside class="group-rail scroll" aria-label="规则分组"><div class="row spread"><h3>分组</h3><small class="muted">'+groups.filter(item=>item.enabled).length+' 个启用</small></div>'+groupList+'</aside>'+
+    '<div class="rules-work">'+sectionHead(group ? html(group.name) : '规则编辑器',segment('编辑内容','rules-view',[['text','规则文本'],['values','Values']],rulesView))+
+    (rulesView==='values' ? renderValues() : group ? ruleForm(group) : empty('还没有分组','新建分组后，可以写规则来修改抓到的请求','sliders'))+'</div></div>';
+  if (group && rulesView==='text') paintEditor();
+}
+function ruleForm(group) {
+  return '<form class="rule-form" id="text-rules-form"><div class="editor-tools row spread wrap"><div class="row wrap">'+button('rule-snippets','插入语法','plus',{className:'compact'})+'<small class="muted">每行填写匹配条件与动作，多个动作以空格分开</small></div>'+
+    '<small class="muted">'+(group.enabled ? '分组已启用' : '分组已停用')+'</small></div><div class="editor"><div id="rule-gutter" aria-hidden="true"><pre></pre></div><div class="editor-pane"><pre id="rule-highlight" aria-hidden="true"></pre>'+
+    textarea('source',group.draft ?? group.source,'id="text-rules" aria-label="规则文本" wrap="off" maxlength="32000"')+'</div></div>'+
+    '<div class="editor-errors scroll" id="text-rules-error" aria-live="polite"></div><div id="break-list" class="break-list scroll" hidden></div><div class="editor-foot row spread wrap"><small id="rule-summary" class="muted"></small><div class="row">'+button('text-reset','还原更改','replay',{className:'compact'})+'<button type="submit" class="btn primary">保存规则</button></div></div></form>';
+}
+function paintBreakpoints(lines) {
+  const list = $('break-list');
+  const rows = lines.flatMap((line,index)=>{
+    const disabled = line.startsWith(disabledBreakPrefix);
+    const plain = disabled ? line.slice(disabledBreakPrefix.length) : line;
+    if (!/\sbreak:\/\/(?:request|response)?(?:\s*#.*)?\s*$/i.test(plain)) return [];
+    let tokens;
+    try { tokens = ruleTokens(plain); } catch { return []; }
+    if (tokens.length!==2) return [];
+    const stage = tokens[1].toLowerCase().endsWith('://request') ? '请求前' : '响应后';
+    return ['<div class="break-row row"><code class="truncate">'+html(tokens[0])+'</code><span class="muted push">'+stage+'</span>'+
+      toggle('point-toggle','启用断点 '+tokens[0],!disabled,data('value',index))+'</div>'];
+  });
+  list.hidden = rows.length===0;
+  list.innerHTML = rows.join('');
+}
+function highlightRuleLine(line) {
+  const parts = line.split(/("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\{[\w.-]+\}|[a-zA-Z]+:\/\/|(?:^|\s)#.*$)/g);
+  return parts.map(part=>{
+    const tone = part.trimStart().startsWith('#') ? 'comment' : /:\/\/$/.test(part) ? 'scheme' : /^[{"']/.test(part) ? 'value' : '';
+    return tone ? '<span class="syntax-'+tone+'">'+html(part)+'</span>' : html(part);
+  }).join('');
+}
+function paintEditor() {
+  const editor = $('text-rules');
+  const {entries,errors} = compileRules(editor.value);
+  const lines = editor.value.split('\n');
+  $('rule-gutter').firstChild.innerHTML = lines.map((_,index)=>'<span class="'+(errors.has(index+1) ? 'bad' : '')+'">'+(index+1)+'</span>').join('\n');
+  $('rule-highlight').innerHTML = lines.map(highlightRuleLine).join('\n')+'\n';
+  $('text-rules-error').innerHTML = [...errors].map(([line,message])=>'<button type="button" data-action="rule-error"'+data('value',line)+'>第 '+line+' 行　'+html(message)+'</button>').join('');
+  $('rule-summary').textContent = errors.size ? errors.size+' 行需要修改' : entries.length+' 条规则'+(editor.value===currentRuleGroup().source ? '　已保存' : '　有未保存更改');
+  paintBreakpoints(lines);
+  syncEditor();
+}
+function syncEditor() {
+  const editor = $('text-rules');
+  $('rule-highlight').scrollTop = editor.scrollTop;
+  $('rule-highlight').scrollLeft = editor.scrollLeft;
+  $('rule-gutter').scrollTop = editor.scrollTop;
+}
+function insertRule(line) {
+  const editor = $('text-rules');
+  const lineEnd = editor.value.indexOf('\n',editor.selectionEnd);
+  const end = lineEnd<0 ? editor.value.length : lineEnd;
+  editor.setRangeText((end ? '\n' : '')+line,end,end,'end');
+  editor.focus();
+  currentRuleGroup().draft = editor.value;
+  paintEditor();
+}
+function renderValues() {
+  const names = [...ruleValues.keys()];
+  const exists = ruleValues.has(currentValue);
+  return '<div class="values-work"><div class="value-list scroll" aria-label="Values 列表">'+button('value-new','新增 Value','plus',{className:'compact'})+names.map(name=>
+    '<button type="button" class="value-name mono" data-action="value-select"'+data('value',name)+' aria-pressed="'+(name===currentValue)+'">'+html(name)+'</button>').join('')+'</div>'+
+    (exists ? '<form id="value-form" class="value-form"><div class="editor-tools row spread wrap"><code>{'+html(currentValue)+'}</code><div class="row">'+
+      button('value-copy','复制引用','copy',{className:'compact'})+button('value-delete','删除 Value','trash',{className:'compact danger'})+'</div></div>'+
+      textarea('value',valueDrafts.get(currentValue) ?? ruleValues.get(currentValue),'aria-label="Value 内容" id="value-text" maxlength="32000"')+
+      '<div class="editor-foot row spread wrap"><small class="form-error" id="value-error" role="alert"></small><button type="submit" class="btn primary">保存 Value</button></div></form>' : empty('没有选中 Value','新增 Value 后，可以在规则中通过 {名称} 引用它','file'))+'</div>';
+}
+function groupEditor(group) {
+  openDialog({title:group ? '重命名分组' : '新建分组',submit:group ? '保存名称' : '创建分组',content:field('分组名称',input('name',group?.name || '','required maxlength="40" placeholder="例如：支付联调"')),
     onSubmit(form) {
       const name = required(form.get('name'),'请填写分组名称');
-      if (groups.some(group=>group.name===name)) throw new Error('已有同名分组');
-      currentGroup = ++groupId;
-      groups.push({id:currentGroup,name,enabled:true});
-      renderRules();
-      toast('分组已创建');
+      if (groups.some(item=>item!==group && item.name===name)) throw new Error('已有同名分组');
+      if (group) group.name = name;
+      else {
+        currentGroup = ++groupId;
+        groups.push({id:currentGroup,name,enabled:true,source:'',compiled:[]});
+        rulesView = 'text';
+      }
+      renderRules(); toast(group ? '分组已重命名' : '分组已创建');
     },
   });
+}
+function valueEditor() {
+  openDialog({title:'新增 Value',submit:'创建',content:field('名称',input('name','','required maxlength="64" placeholder="mock.json"'))+
+    field('内容',textarea('value','','rows="5" maxlength="32000"')),
+    onSubmit(form) {
+      const name = required(form.get('name'),'请填写名称');
+      if (!/^[\w.-]+$/.test(name)) throw new Error('名称请使用字母、数字、点、下划线或连字符');
+      if (ruleValues.has(name)) throw new Error('已有同名 Value');
+      ruleValues.set(name,form.get('value'));
+      currentValue = name;
+      renderRules(); toast('Value 已创建');
+    },
+  });
+}
+function checkValueChange(candidate) {
+  for (const group of groups) {
+    const first = compileRules(group.source,candidate).errors.entries().next().value;
+    if (first) throw new Error('「'+group.name+'」第 '+first[0]+' 行：'+first[1]);
+  }
+}
+function createFlowRule(flow, stage) {
+  if (!groups.length) groups.push({id:++groupId,name:'本地规则',enabled:true,source:'',compiled:[]});
+  const group = stage ? groups.find(item=>item.name==='断点') || groups.find(item=>item.id===currentGroup) || groups[0] : currentRuleGroup() || groups[0];
+  const host = new URL(flow.url).host;
+  const pattern = host+new URL(flow.url).pathname;
+  if (stage) {
+    const line = pattern+' break://'+stage;
+    const updated = source=>{
+      const lines = source.split('\n');
+      if (lines.some(existing=>existing.trim()===line)) return source;
+      const disabled = lines.findIndex(existing=>existing===disabledBreakPrefix+line);
+      if (disabled<0) return [source.trimEnd(),line].filter(Boolean).join('\n');
+      lines[disabled] = line;
+      return lines.join('\n');
+    };
+    group.source = updated(group.source);
+    if (group.draft!==undefined) group.draft = updated(group.draft);
+    group.enabled = true;
+    refreshRules();
+    toast('已设为'+(stage==='request' ? '请求' : '响应')+'断点');
+    return;
+  }
+  currentGroup = group.id;
+  rulesView = 'text';
+  navigate('rules');
+  insertRule(pattern+' resBody://{mock.json}');
+}
+
+function composerDrawer(flow) {
+  const initial = flow || {method:'GET',url:'https://api.harbor.example/v1/health',requestHeaders:{Accept:'application/json'},request:''};
+  openDialog({title:flow ? '编辑并重发' : '新建请求',drawer:true,submit:'发送请求',
+    content:(flow ? '<p class="small muted">来自请求 #'+flow.id+'</p>' : '')+
+      '<div class="row composer-address">'+field('方法',select('method',methods.map(method=>[method,method]),initial.method))+
+      field('网址',input('url',initial.url,'required maxlength="1500" class="mono"'))+'</div>'+
+      field('请求头',textarea('headers',headerText(initial.requestHeaders),'rows="5" maxlength="16000" placeholder="Accept: application/json"'))+
+      field('请求体',textarea('body',initial.request,'rows="6" maxlength="100000"')),
+    onSubmit(form) {
+      const method = form.get('method');
+      const url = flowUrl(form.get('url'),method==='WS' ? ['ws:','wss:'] : ['http:','https:']).href;
+      const template = flow?.url===url && flow.method===method ? flow.source : Object.values(sampleDefinitions).find(spec=>spec.url===url && spec.method===method);
+      dispatchFlow({...template,method,url,headers:parseHeaders(form.get('headers')),request:form.get('body'),note:flow ? '编辑并重发 #'+flow.id : '新建请求'});
+    },
+  });
+}
+function dispatchFlow(spec, requestedTab) {
+  const actions = matchingActions(spec.url);
+  const points = breakpointStages(actions);
+  const flow = buildFlow(spec,actions);
+  if (points.length) { intercept(flow,points); return; }
+  recordFlow(flow,true,requestedTab);
+  toast('已记录请求 #'+flow.id);
 }
 const stageNames = {request:'请求发出前',response:'收到响应后'};
-function renderWorkshop() {
-  const list = breakpoints.map(point=>'<div class="rule-row">'+toggle('point-toggle','启用断点 '+point.match,point.enabled,data('id',point.id))+
-    '<div class="row wrap"><h3 class="mono">'+html(point.match)+'</h3><span class="tag">'+stageNames[point.stage]+'</span></div><div class="row">'+
-    button('point-edit','编辑断点 '+point.match,'edit',{className:'compact ghost',attrs:data('id',point.id),iconOnly:true})+
-    button('point-delete','删除断点 '+point.match,'trash',{className:'compact ghost danger',attrs:data('id',point.id),iconOnly:true})+'</div></div>').join('');
-  const source = composer.source ? '<span class="tag mono">来自 #'+composer.source+'</span>' : '';
-  $('page-workshop').innerHTML = header('断点与重放',button('point-test','模拟触发断点','bolt',{className:'primary'}))+'<div class="scroll settings-body">'+
-    sectionHead('断点拦截',button('point-edit','添加断点','plus',{className:'compact'}))+(list || empty('还没有断点','添加一条条件即可在发送或收到响应时暂停','sliders'))+
-    sectionHead('自定义请求重放',source+button('composer-import','从抓包记录带入','file',{className:'compact',attrs:flows.length ? '' : ' disabled'}))+
-    '<form id="composer" class="form-body stack"><div class="row">'+field('方法',select('method',methods.map(method=>[method,method]),composer.method))+'<div style="flex:1;min-width:0">'+
-    field('请求网址',input('url',composer.url,'required maxlength="1500" class="mono"'))+'</div></div><div class="form-grid">'+
-    field('请求头',textarea('headers',composer.headers,'rows="6" maxlength="16000" placeholder="Accept: application/json"'))+
-    field('请求体',textarea('body',composer.body,'rows="6" maxlength="100000" placeholder="填写要随请求发送的内容"'))+
-    '</div><small class="form-error" role="alert" id="composer-error"></small><div class="row"><button type="submit" class="btn primary">'+icon('send')+'发送请求</button>'+button('composer-reset','重置')+'</div></form></div>';
+function breakpointStages(actions) {
+  return ['request','response'].flatMap(stage=>actions.filter(action=>action.kind==='break' && action.value===stage));
 }
-function breakpointEditor(point) {
-  openDialog({title:point ? '编辑断点' : '添加断点',submit:'保存断点',
-    content:field('匹配域名、路径或网址',input('match',point?.match || '','required maxlength="300" placeholder="api.harbor.example 或 /v1/session"'))+
-      field('拦截时机',select('stage',Object.entries(stageNames),point?.stage || 'request')),
-    onSubmit(form) {
-      const match = required(form.get('match'),'请填写断点条件');
-      flowUrl(breakpointExample(match).url);
-      const saved = {id:point?.id || ++breakpointId,match,stage:form.get('stage'),enabled:point?.enabled ?? true};
-      if (point) breakpoints = breakpoints.map(item=>item.id===point.id ? saved : item);
-      else breakpoints.push(saved);
-      renderWorkshop(); toast('断点已保存');
-    },
-  });
+function finishInterception(flow, note, tab) {
+  flow.note = [flow.note,note].filter(Boolean).join(' / ');
+  recordFlow(flow,true,tab);
+  toast(note+'，已记录请求 #'+flow.id);
 }
-function matchingBreakpoint(spec) {
-  const info = {...spec,...pathAndHost(spec.url)};
-  if (settings.bypass.some(pattern=>hostPattern(info.host,pattern))) return null;
-  return breakpoints.find(point=>point.enabled && matches(point.match,info));
-}
-function breakpointExample(pattern) {
-  let url = sampleDefinitions.json.url;
-  if (pattern.startsWith('/')) url = 'https://api.harbor.example'+pattern;
-  else if (/^[\w.*-]+$/.test(pattern)) url = 'https://'+pattern.replace(/^\*\./,'demo.')+'/v1/session';
-  else url = /^https?:\/\//i.test(pattern) ? pattern : 'https://'+pattern;
-  return {...sampleDefinitions.json,url};
-}
-function intercept(spec, point) {
-  const specWithNote = {...spec,note:'断点放行'};
-  const isRequest = point.stage==='request';
-  const originalBody = spec.response ?? {ok:true,source:'preview'};
-  const initial = isRequest ? headerText(spec.headers ?? {Accept:'application/json','User-Agent':'VergeTap Preview/1.0'}) : pretty(originalBody);
-  const label = isRequest ? '请求头（每行一条）' : 'JSON 响应体';
+function intercept(flow, points, phase = 0) {
+  const point = points[phase];
+  const isRequest = point.value==='request';
+  const initial = isRequest ? headerText(flow.requestHeaders) : flow.body;
+  const label = isRequest ? '请求头（每行一条）' : '响应正文（JSON）';
   openDialog({title:'断点已拦截',drawer:true,submit:'放行继续',extra:button('point-abort','直接中止','x',{className:'danger'}),
-    content:'<div class="row wrap">'+methodTag(spec.method)+'<span class="tag warn">'+stageNames[point.stage]+'</span></div><p class="mono small" style="overflow-wrap:anywhere">'+html(spec.url)+'</p>'+
-      field(label,textarea('payload',initial,'rows="10" maxlength="100000"')),
+    content:'<div class="row wrap">'+methodTag(flow.method)+'<span class="tag warn">'+stageNames[point.value]+'</span></div><p class="mono small" style="overflow-wrap:anywhere">'+html(flow.url)+'</p>'+
+      field(label,textarea('payload',initial,'rows="11" maxlength="100000"')),
     onSubmit(form) {
       const payload = form.get('payload');
-      if (isRequest) specWithNote.breakpointHeaders = parseHeaders(payload);
-      else { parseJson(payload); specWithNote.breakpointBody = payload; }
-      specWithNote.breakpointStage = point.stage;
-      addFlow(specWithNote,true,isRequest ? 'request-headers' : 'response-body');
-      toast('请求已放行，修改已写入记录');
+      if (isRequest) flow.requestHeaders = parseHeaders(payload);
+      else if (payload!==initial) {
+        parseJson(payload);
+        replaceBody(flow,payload,'application/json');
+        finalizeBodyHeaders(flow);
+      }
+      if (phase+1<points.length) intercept(flow,points,phase+1);
+      else finishInterception(flow,'断点放行',isRequest ? 'request-headers' : 'response-body');
     },
     onAbort() {
-      addFlow({...spec,status:0,note:'断点中止'},true);
-      toast('请求已中止，已保留抓包记录');
+      flow.status = 0;
+      replaceBody(flow,'','—');
+      flow.responseHeaders = {};
+      finishInterception(flow,'断点中止','overview');
     },
   });
+}
+function breakpointExample(pattern) {
+  const raw = pattern.replace(/^\$/,'').replace(/^\/\//,'');
+  if (raw.startsWith('/')) return 'https://api.harbor.example'+raw;
+  if (raw.startsWith('*.')) return 'https://demo.'+raw.slice(2);
+  return /^[a-z]+:\/\//i.test(raw) ? raw : 'https://'+raw;
 }
 function chooseBreakpoint() {
-  const enabled = breakpoints.filter(point=>point.enabled);
-  if (!enabled.length) { toast('请先添加或启用一个断点'); return; }
-  const trigger = point => {
-    const example = breakpointExample(point.match);
-    const host = flowUrl(example.url).hostname;
-    if (settings.bypass.some(pattern=>hostPattern(host,pattern))) { toast('该请求会直通，断点未触发'); return; }
-    intercept(example,point);
-  };
-  if (enabled.length===1) { trigger(enabled[0]); return; }
-  const choices = enabled.map(point=>[String(point.id),point.match+'　'+stageNames[point.stage]]);
-  openDialog({title:'选择要触发的断点',submit:'触发断点',content:field('断点条件',select('point',choices,choices[0][0])),
-    onSubmit(form) {
-      const point = enabled.find(item=>item.id===Number(form.get('point')));
-      trigger(point);
-    },
+  const entries = groups.flatMap(group=>group.enabled ? group.compiled.filter(entry=>entry.actions.some(action=>action.kind==='break')) : []);
+  const cases = entries.flatMap(entry=>{
+    let url;
+    try { url = flowUrl(breakpointExample(entry.pattern)).href; } catch { return []; }
+    return matchingActions(url).some(action=>action.kind==='break') ? [{url, pattern:entry.pattern}] : [];
   });
-}
-function importComposer(flow) {
-  composer = {method:flow.method,url:flow.url,headers:headerText(flow.requestHeaders),body:flow.request,source:flow.id};
-  navigate('workshop');
-  $('composer').elements.url.focus();
-  toast('已带入请求 #'+flow.id);
+  if (!cases.length) { toast('请先启用一条能匹配请求的断点规则'); return; }
+  const trigger = ({url})=>{
+    const sample = Object.values(sampleDefinitions).find(item=>item.url===url) || sampleDefinitions.json;
+    dispatchFlow({...sample,url,note:'模拟断点'});
+  };
+  if (cases.length===1) { trigger(cases[0]); return; }
+  const options = cases.map((entry,index)=>[String(index),entry.pattern]);
+  openDialog({title:'选择断点',submit:'模拟命中',content:field('断点规则',select('point',options,'0')),
+    onSubmit(form){ trigger(cases[Number(form.get('point'))]); }});
 }
 
 function redactHeaders(headers, mask) {
@@ -1136,9 +1298,8 @@ function renderMcp() {
   const candidates = flows.slice(0,60);
   if (mcpSelection===null || !candidates.some(flow=>flow.id===mcpSelection)) mcpSelection = (candidates.find(flow=>flow.frames.length) || candidates[0])?.id ?? null;
   const list = candidates.map(flow=>[String(flow.id),'#'+flow.id+' '+flow.method+' '+flow.host+flow.path.split('?')[0]]);
-  $('page-mcp').innerHTML = header('AI 与 MCP','<span class="tag '+(mcpEnabled ? 'ok' : '')+'"><span class="dot"></span>'+(mcpEnabled ? '模拟服务已开启' : '服务已关闭')+'</span>')+
-    '<div class="scroll settings-body">'+sectionHead('本地 MCP 服务')+
-    settingRow('启用本地服务','供本机 AI 客户端查询抓包记录',toggle('mcp-toggle','启用本地 MCP 服务',mcpEnabled))+
+  return sectionHead('本地 MCP 服务','<span class="tag '+(mcpEnabled ? 'ok' : '')+'"><span class="dot"></span>'+(mcpEnabled ? '模拟服务已开启' : '服务已关闭')+'</span>')+
+    settingRow('启用只读查询','通过本地 MCP 服务向 AI 客户端提供抓包记录',toggle('mcp-toggle','启用本地 MCP 只读查询',mcpEnabled))+
     settingRow('连接地址','<code>'+mcpAddress()+'</code>',button('copy-mcp-address','复制地址','copy',{className:'compact'}))+
     settingRow('接入配置','选择客户端，查看并复制配置',
       ['Claude Code','Codex','Cursor'].map(name=>button('mcp-config',name,'',{className:'compact',attrs:data('value',name)})).join(''))+
@@ -1150,7 +1311,7 @@ function renderMcp() {
     '<div class="mcp-play stack"><div class="row wrap">'+segment('MCP 工具','mcp-tool',[['tap_list_flows','tap_list_flows'],['tap_get_flow','tap_get_flow']],mcpTool)+
     button('mcp-run','模拟调用','play',{className:'primary',attrs:mcpEnabled ? '' : ' disabled'})+'</div>'+
     (mcpTool==='tap_get_flow' ? field('选择请求',select('get_flow',list,String(mcpSelection),'id="mcp-flow"'+(list.length ? '' : ' disabled'))) : '')+
-    (mcpResult ? '<pre class="code" id="mcp-result">'+highlightJson(pretty(mcpResult))+'</pre>' : '<p class="small muted">'+(mcpEnabled ? '运行工具以查看 AI 收到的 JSON' : '先开启本地 MCP 服务')+'</p>')+'</div></div>';
+    (mcpResult ? '<pre class="code" id="mcp-result">'+highlightJson(pretty(mcpResult))+'</pre>' : '<p class="small muted">'+(mcpEnabled ? '运行工具以查看 AI 收到的 JSON' : '先开启本地 MCP 服务')+'</p>')+'</div>';
 }
 function showMcpConfig(client) {
   const address = mcpAddress();
@@ -1168,35 +1329,38 @@ function simulateMcp() {
     result = flow ? {...mcpFlow(flow),request_headers:redactHeaders(flow.requestHeaders,redactEnabled),response_headers:redactHeaders(flow.responseHeaders,redactEnabled),sse_events:flow.frames.length} : {error:'没有找到这条请求'};
   }
   mcpResult = {jsonrpc:'2.0',id:1,result};
-  rerenderScroll('mcp',renderMcp,'mcp-run');
+  refreshSettings('mcp-run');
   $('mcp-result').scrollIntoView({block:'nearest'});
 }
 
 
-const upstreamOptions = [['auto','自动串联 Verge'],['manual','手动指定'],['direct','直连']];
+const upstreamOptions = [['auto','自动识别本机代理'],['manual','手动指定'],['direct','直连']];
+const settingsTabs = [['general','常规与上游','settings'],['cert','HTTPS 证书','shield'],['bypass','直通域名','link'],['mcp','MCP','plug'],['appearance','外观','sun']];
 function renderSettings() {
-  const port = input('port',settings.port,'type="number" min="1" max="65535" required aria-label="监听端口"');
-  const limit = input('limit',settings.limit,'type="number" min="16" max="10240" step="1" required aria-label="存储上限（MB）"');
-  const upstream = upstreamDraft ?? settings.upstream;
-  const manual = upstream==='manual' ? settingRow('手动上游地址','输入 HTTP 或 HTTPS 代理地址',input('manual',settings.manual,'required class="wide-input mono" aria-label="手动上游地址"')) : '';
-  const bypass = settings.bypass.map(domain=>'<div class="setting-row"><code>'+html(domain)+'</code>'+button('bypass-delete','移除 '+domain,'trash',{className:'compact ghost danger',attrs:data('value',domain),iconOnly:true})+'</div>').join('');
-  const shortcuts = [['cert','HTTPS 证书'],['bypass','直通域名'],['general','常规设置']].map(([key,label])=>'<button type="button" class="settings-anchor" data-action="settings-anchor"'+data('value',key)+'>'+label+'</button>').join('');
-  $('page-settings').innerHTML = header('证书与设置',shortcuts)+'<div class="scroll settings-body">'+
-    '<div id="settings-cert">'+sectionHead('HTTPS 证书',settings.certificate ? '<span class="tag ok"><span class="dot"></span>模拟安装完成</span>' : '<span class="tag warn"><span class="dot"></span>尚未信任</span>')+'</div>'+
-    settingRow('根证书路径','<code>'+html(certificatePath)+'</code>',button('copy-cert','复制路径','copy',{className:'compact'}))+
-    settingRow('macOS 钥匙串','安装后，系统才能信任解密后的 HTTPS 连接',button('install-cert',settings.certificate ? '重新模拟安装' : '模拟安装到钥匙串','shield',{className:'compact'})+
-    button('export-cert','导出证书','download',{className:'compact'}))+
-    settingRow('手机配置代理','让手机和电脑连接同一个局域网',button('phone','手机扫码','qr',{className:'compact'}))+
-    '<div id="settings-bypass">'+sectionHead('直通域名',button('bypass-new','添加域名','plus',{className:'compact'}))+'</div>'+
-    (bypass || '<div class="setting-row muted">还没有直通域名</div>')+
-    '<div id="settings-general">'+sectionHead('常规与 Verge 联动')+'</div>'+
-    '<form id="settings-form">'+settingRow('监听端口','当前代理 <code>'+proxyAddress()+'</code>',port)+
-    settingRow('自动发现 Verge','读取 <code>runtime.json</code>，获取运行状态与代理端口',toggle('detect','自动发现 Verge',settings.detect))+
-    settingRow('上游代理','决定 Tap 抓到请求后从哪里出站',select('upstream',upstreamOptions,upstream,'aria-label="上游代理模式"'))+manual+
-    settingRow('界面主题','切换后立即生效',segment('界面主题','theme-set',[['light','浅色'],['dark','深色']],theme))+
-    settingRow('存储上限','用于保存抓包记录与正文',limit+'<span class="muted small">MB</span>')+
-    '<div class="form-body row wrap"><button type="submit" class="btn primary">保存设置</button><small class="form-error" role="alert" id="settings-error"></small></div></form></div>';
+  const tabs = settingsTabs.map(([key,label,glyph])=>'<button type="button" class="settings-tab" data-action="settings-tab"'+data('value',key)+' aria-current="'+(key===settingsTab ? 'true' : 'false')+'">'+icon(glyph)+label+'</button>').join('');
+  $('page-settings').innerHTML = header('设置')+'<div class="work settings-work"><nav class="group-rail settings-rail" aria-label="设置分类">'+tabs+'</nav><div class="scroll settings-body" id="settings-pane">'+settingsContent()+'</div></div>';
 }
+function settingsContent() {
+  if (settingsTab==='mcp') return renderMcp();
+  if (settingsTab==='appearance') return sectionHead('外观')+settingRow('界面主题','切换后立即生效',segment('界面主题','theme-set',[['light','浅色'],['dark','深色']],theme));
+  if (settingsTab==='cert') return sectionHead('HTTPS 证书',settings.certificate ? '<span class="tag ok"><span class="dot"></span>模拟安装完成</span>' : '<span class="tag warn"><span class="dot"></span>尚未信任</span>')+
+    settingRow('根证书路径','<code>'+html(certificatePath)+'</code>',button('copy-cert','复制路径','copy',{className:'compact'}))+
+    settingRow('macOS 钥匙串','根证书受信任后可以查看 HTTPS 正文',button('install-cert',settings.certificate ? '重新模拟安装' : '模拟安装到钥匙串','shield',{className:'compact'})+
+    button('export-cert','导出证书','download',{className:'compact'}))+
+    settingRow('手机配置代理','让手机和电脑连接同一个局域网',button('phone','手机扫码','qr',{className:'compact'}));
+  if (settingsTab==='bypass') return sectionHead('直通域名',button('bypass-new','添加域名','plus',{className:'compact'}))+
+    '<div class="setting-row muted small">与这些域名的连接直接转发，不解密 HTTPS</div>'+
+    (settings.bypass.map(domain=>'<div class="setting-row"><code>'+html(domain)+'</code>'+button('bypass-delete','移除 '+domain,'trash',{className:'compact ghost danger',attrs:data('value',domain),iconOnly:true})+'</div>').join('') || empty('还没有直通域名','可以在这里添加，也可以从流量列表右键加入','link'));
+  const upstream = settingsDraft.upstream ?? settings.upstream;
+  const port = input('port',settingsDraft.port ?? settings.port,'type="number" min="1" max="65535" required aria-label="监听端口"');
+  const limit = input('limit',settingsDraft.limit ?? settings.limit,'type="number" min="16" max="10240" step="1" required aria-label="存储上限（MB）"');
+  const manual = upstream==='manual' ? settingRow('上游地址','填写 HTTP 或 HTTPS 代理地址',input('manual',settingsDraft.manual ?? settings.manual,'required class="wide-input mono" aria-label="手动上游地址"')) : '';
+  return sectionHead('常规与上游')+'<form id="settings-form">'+settingRow('监听端口','当前代理 <code>'+proxyAddress()+'</code>',port)+
+    settingRow('上游代理','决定抓到的请求如何出站',select('upstream',upstreamOptions,upstream,'aria-label="上游代理模式"'))+manual+
+    settingRow('存储上限','用于保存抓包记录和正文',limit+'<span class="muted small">MB</span>')+
+    '<div class="form-body row wrap"><button type="submit" class="btn primary">保存设置</button><small class="form-error" role="alert" id="settings-error"></small></div></form>';
+}
+
 function cleanDomain(value) {
   const name = value.trim().toLowerCase().replace(/\.$/,'');
   if (!/^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(name)) throw new Error('请输入域名，例如 api.example.com 或 *.example.com');
@@ -1205,7 +1369,7 @@ function cleanDomain(value) {
 function addBypass(domain) {
   if (settings.bypass.includes(domain)) { toast('该域名已在直通列表'); return; }
   settings.bypass.push(domain);
-  if (currentPage==='settings') keepSettingsForm();
+  if (currentPage==='settings' && settingsTab==='bypass') refreshSettings();
   toast('已加入直通域名 '+domain);
 }
 
@@ -1306,13 +1470,12 @@ function download(name,body,type) {
   link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
-function rerenderScroll(page,render,focusAction) {
-  const section = $('page-'+page);
-  const getScroll = () => section.querySelector('.settings-body');
-  const position = getScroll()?.scrollTop ?? 0;
-  render();
-  if (getScroll()) getScroll().scrollTop = position;
-  if (focusAction) section.querySelector('[data-action="'+focusAction+'"]')?.focus({preventScroll:true});
+function refreshSettings(focusAction) {
+  const pane = $('settings-pane');
+  const position = pane.scrollTop;
+  pane.innerHTML = settingsContent();
+  pane.scrollTop = position;
+  if (focusAction) pane.querySelector('[data-action="'+focusAction+'"]')?.focus({preventScroll:true});
 }
 
 const demoCertificate = "-----BEGIN CERTIFICATE-----\nMIIBlDCCATqgAwIBAgIUDc4Bii0P4Sz93MimTr36Ya6/+fMwCgYIKoZIzj0EAwIw\nKDEmMCQGA1UEAwwdVmVyZ2UgVGFwIFByb3RvdHlwZSBTYW1wbGUgQ0EwHhcNMjYx\nMjI0MTQxNjU0WhcNMjcxMjI0MTQxNjU0WjAoMSYwJAYDVQQDDB1WZXJnZSBUYXAg\nUHJvdG90eXBlIFNhbXBsZSBDQTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABKjo\nddu2DIWple24TJL2xgAPq4HRyKY0SmOA7zXYQL9TGHeV5jTzZoCivNXQcrZ0S7qI\nLijnamn7fxpYTerIxk6jQjBAMB0GA1UdDgQWBBRqHBuNjqEFgmCvm2bdSI/bkGNi\naDAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBBjAKBggqhkjOPQQDAgNI\nADBFAiEA88Pe4aaYUvxawqNOpW7bCc0eB6QrZMdVomIKr+2+I20CIFPPV5BcRFV4\n90uej8m+J7yo8aiyRleUPr7KHmyILhOo\n-----END CERTIFICATE-----\n";
@@ -1354,8 +1517,9 @@ function openDialog(options) {
   closePopover();
   dialogState = {...options,focus:priorFocus};
   $('modal-title').textContent = options.title;
+  $('modal-close').hidden = Boolean(options.onAbort);
   $('modal-content').innerHTML = options.content+'<p class="form-error" role="alert" id="modal-error"></p>';
-  $('modal-foot').innerHTML = (options.extra || '')+(options.submit ? button('close-dialog','取消')+'<button class="btn primary" type="submit">'+html(options.submit)+'</button>' : button('close-dialog','完成','',{className:'primary'}));
+  $('modal-foot').innerHTML = (options.extra || '')+(options.submit ? (options.onAbort ? '' : button('close-dialog','取消'))+'<button class="btn primary" type="submit">'+html(options.submit)+'</button>' : button('close-dialog','完成','',{className:'primary'}));
   $('dialog').classList.toggle('drawer',Boolean(options.drawer));
   $('dialog').inert = false;
   $('app').inert = true;
@@ -1373,6 +1537,10 @@ function closeDialog() {
   if (focus?.isConnected) focus.focus({preventScroll:true});
   else $('nav').querySelector('[aria-current="page"]')?.focus({preventScroll:true});
 }
+function dismissDialog() {
+  if (dialogState?.onAbort) return;
+  closeDialog();
+}
 function confirmAction(title,message,label,run) {
   openDialog({title,submit:label,content:'<p>'+html(message)+'</p>',onSubmit:run});
 }
@@ -1385,9 +1553,8 @@ function openPopover(kind, content, anchor, point) {
   element.inert = false;
   popoverState = {kind,anchor,focus:document.activeElement};
   anchor?.setAttribute('aria-expanded','true');
-  const menu = kind!=='verge';
-  element.setAttribute('role',menu ? 'menu' : 'dialog');
-  element.setAttribute('aria-label',({verge:'Verge 联动设置',samples:'测试请求类型',flow:'请求操作'})[kind]);
+  element.setAttribute('role','menu');
+  element.setAttribute('aria-label',({samples:'测试请求类型',flow:'请求操作',snippets:'规则语法',group:'管理分组',breaks:'设置断点'})[kind]);
   const origin = anchor?.getBoundingClientRect();
   const preferredX = point?.x ?? origin.left;
   const preferredY = point?.y ?? origin.bottom+5;
@@ -1395,7 +1562,7 @@ function openPopover(kind, content, anchor, point) {
   element.style.left = Math.max(8,Math.min(innerWidth-element.offsetWidth-8,preferredX))+'px';
   element.style.top = Math.max(8,preferredY+element.offsetHeight<=innerHeight-8 ? preferredY : above)+'px';
   element.classList.add('open');
-  if (menu) element.querySelector('button')?.focus({preventScroll:true});
+  element.querySelector('button')?.focus({preventScroll:true});
 }
 function closePopover(restore = false) {
   if (!popoverState) return;
@@ -1434,20 +1601,16 @@ document.addEventListener('pointerout',event=>{
   if (tooltipAnchor?.contains(event.target) && !tooltipAnchor.contains(event.relatedTarget)) hideTooltip();
 });
 function showSamples(anchor) {
-  const options = [['json','普通 JSON','file'],['stream','AI 流式 SSE','activity'],['error','429 请求过多','bolt'],['mock','命中规则改包','sliders']];
-  openPopover('samples',options.map(([id,label,glyph])=>menuItem('sample',label,glyph,data('value',id))).join(''),anchor);
-}
-function showVerge(anchor) {
-  const detection = settings.detect ? '<span class="ok row"><span class="dot"></span>已检测到 Verge</span><code>mixed-port: 7897</code>' : '<span class="faint row"><span class="dot"></span>自动发现已关闭</span>';
-  openPopover('verge','<div class="popover-info"><h3>Verge 联动</h3><div class="row spread small">'+detection+'</div>'+
-    '<div class="row spread small"><span>经 Verge 上游出站</span>'+toggle('verge-route','经 Verge 上游出站',routeName()==='经 Verge 出站',settings.detect ? '' : ' disabled')+'</div>'+
-    field('系统代理归属',select('owner',[['Verge Tap','Verge Tap'],['Verge','Verge'],['off','未设置代理']],settings.owner,'id="system-owner"'))+
-    button('verge-settings','打开联动设置','arrow',{className:'compact'})+'</div>',anchor);
+  const options = [['json','普通 JSON','file'],['stream','AI 流式 SSE','activity'],['error','429 请求过多','bolt'],['mock','功能开关 Mock','sliders']];
+  openPopover('samples',options.map(([id,label,glyph])=>menuItem('sample',label,glyph,data('value',id))).join('')+
+    menuItem('point-test','模拟命中断点','bolt'),anchor);
 }
 function showFlowMenu(flow,anchor,point) {
   const id = data('id',flow.id);
-  const items = [menuItem('copy-url','复制链接','link',id),menuItem('copy-curl','复制 cURL','terminal',id),menuItem('replay','重放此请求','replay',id),
-    menuItem('composer-flow','带入自定义重放','send',id), menuItem('rule-edit','从此请求新建规则','plus',data('flow',flow.id)),
+  const items = [menuItem('copy-url','复制链接','link',id),menuItem('copy-curl','复制 cURL','terminal',id),
+    menuItem('composer','编辑并重发','replay',id),menuItem('rule-from-flow','从此请求新建规则','plus',id),
+    menuItem('break-from-flow','设为请求断点','bolt',id+data('value','request')),
+    menuItem('break-from-flow','设为响应断点','bolt',id+data('value','response')),
     menuItem('bypass-flow','加入直通域名','shield',id)];
   openPopover('flow',items.join(''),anchor,point);
 }
@@ -1458,11 +1621,6 @@ function curl(flow) {
   for (const [key,value] of Object.entries(flow.requestHeaders)) parts.push('-H '+quoted(key+': '+value));
   if (flow.request) parts.push('--data-raw '+quoted(flow.request));
   return parts.join(' \\\n  ');
-}
-function replayFlow(flow) {
-  const {breakpointStage,breakpointHeaders,breakpointBody,...source} = flow.source;
-  addFlow({...source,status:source.status===0 ? undefined : source.status,note:'重放 #'+flow.id},true);
-  toast('已重放请求 #'+flow.id);
 }
 function clearFlows() {
   if (!flows.length) { toast('列表已经为空'); return; }
@@ -1475,61 +1633,13 @@ function clearFlows() {
     toast('已恢复抓包记录');
   });
 }
-function jumpSettings(key) {
-  const target = $('settings-'+key);
-  const zone = target?.closest('.scroll');
-  if (zone) zone.scrollTo({top:zone.scrollTop+target.getBoundingClientRect().top-zone.getBoundingClientRect().top,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
-}
-function keepSettingsForm() {
-  const previous = $('settings-form');
-  const snapshot = new FormData(previous);
-  rerenderScroll('settings',renderSettings);
-  const form = $('settings-form');
-  for (const key of ['port','limit','manual']) {
-    if (form.elements[key] && snapshot.has(key)) form.elements[key].value = snapshot.get(key);
-  }
-}
-function saveComposer(form) {
-  const values = new FormData(form);
-  const method = values.get('method');
-  const url = flowUrl(values.get('url'),method==='WS' ? ['ws:','wss:'] : ['http:','https:']).href;
-  const headers = parseHeaders(values.get('headers'));
-  const request = values.get('body');
-  const source = takeFlow(composer.source);
-  const example = source?.url===url && source.method===method ? source.source : Object.values(sampleDefinitions).find(spec=>spec.url===url && spec.method===method);
-  const spec = {...example,method,url,headers,request,note:source ? '自定义重放 #'+source.id : '自定义请求'};
-  const point = matchingBreakpoint(spec);
-  if (point) intercept(spec,point);
-  else { addFlow(spec,true); toast('请求已发送，已写入抓包记录'); }
-}
-function preserveComposer(event) {
-  if (!event.target.closest('#composer')) return;
-  composer[event.target.name] = event.target.value;
-}
-function preserveRulesSource(event) {
-  if (event.target.id==='text-rules') textDrafts.set(currentGroup,event.target.value);
-}
 const actions = {
   nav: ({value})=>navigate(value,true),
-  theme: ()=>{ applyTheme(theme==='dark' ? 'light' : 'dark'); $('rail-footer').querySelector('[data-action="theme"]').focus({preventScroll:true}); },
   'theme-set': ({value})=>applyTheme(value),
-  capture() { capturing = !capturing; renderCaptureTools(); updateRates(); scheduleCapture(); $('traffic-actions').querySelector('[data-action="capture"]').focus({preventScroll:true}); },
+  capture() { capturing = !capturing; renderCaptureTools(); renderRail(); scheduleCapture(); $('traffic-actions').querySelector('[data-action="capture"]').focus({preventScroll:true}); },
   samples: (_,anchor)=>showSamples(anchor),
-  sample({value}) {
-    const flow = addFlow({...sampleDefinitions[value],note:'测试请求'},true,value==='mock' ? 'response-body' : undefined);
-    toast(value==='mock' && !flow.matches.length ? '测试请求已发送，当前没有匹配的启用规则' : '已发送测试请求 #'+flow.id);
-  },
-  verge: (_,anchor)=>showVerge(anchor),
-  'verge-route'() {
-    const inSidebar = popoverState.anchor.classList.contains('rail-verge');
-    settings.upstream = routeName()==='经 Verge 出站' ? 'direct' : 'auto';
-    closePopover(); renderRail(); renderCaptureTools();
-    upstreamDraft = null;
-    if (currentPage==='settings') keepSettingsForm();
-    showVerge((inSidebar ? $('rail-footer') : $('traffic-actions')).querySelector('[data-action="verge"]'));
-    toast(routeName());
-  },
-  'verge-settings'() { navigate('settings'); jumpSettings('general'); },
+  sample({value}) { dispatchFlow({...sampleDefinitions[value],note:'测试请求'},value==='mock' ? 'response-body' : undefined); },
+  composer: ({id})=>composerDrawer(takeFlow(id)),
   'copy-proxy': ()=>copy(proxyAddress(),'代理地址已复制'),
   'copy-cert': ()=>copy(certificatePath,'证书路径已复制'),
   'copy-phone': ({value})=>copy(value,'证书地址已复制'),
@@ -1556,70 +1666,94 @@ const actions = {
     chunk.open = true; chunk.querySelector('summary').focus({preventScroll:true}); chunk.scrollIntoView({block:'nearest'});
   },
   'flow-menu': ({id},anchor)=>showFlowMenu(takeFlow(id),anchor),
-  replay: ({id})=>replayFlow(takeFlow(id)),
-  'composer-flow': ({id})=>importComposer(takeFlow(id)),
   'bypass-flow': ({id})=>addBypass(takeFlow(id).host),
-  'group-new': groupEditor,
-  'group-select': ({id})=>{ currentGroup=Number(id); renderRules(); },
-  'group-toggle': ({id})=>{
+  'rule-from-flow': ({id})=>createFlowRule(takeFlow(id)),
+  'break-from-flow': ({id,value})=>createFlowRule(takeFlow(id),value),
+  'group-new': ()=>groupEditor(),
+  'group-menu': ({id},anchor)=>openPopover('group',menuItem('group-rename','重命名','edit',data('id',id))+menuItem('group-delete','删除分组','trash',data('id',id)),anchor),
+  'group-rename': ({id})=>groupEditor(groups.find(item=>item.id===Number(id))),
+  'group-delete': ({id})=>{
     const group=groups.find(item=>item.id===Number(id));
-    group.enabled=!group.enabled;
-    renderRules(); $('page-rules').querySelector('[data-action="group-toggle"][data-id="'+id+'"]').focus({preventScroll:true});
-  },
-  'rules-mode': ({value})=>{ rulesMode=value; renderRules(); $('page-rules').querySelector('[data-action="rules-mode"][data-value="'+value+'"]').focus({preventScroll:true}); },
-  'text-reset': ()=>{ textDrafts.delete(currentGroup); renderRules(); $('text-rules').focus({preventScroll:true}); },
-  'rule-edit': ({id,flow})=>ruleEditor(rules.find(rule=>rule.id===Number(id)),takeFlow(flow)),
-  'rule-toggle': ({id})=>{
-    const rule=rules.find(item=>item.id===Number(id));
-    rule.enabled=!rule.enabled;
-    renderRules(); $('page-rules').querySelector('[data-action="rule-toggle"][data-id="'+id+'"]').focus({preventScroll:true});
-  },
-  'rule-delete': ({id})=>{
-    const rule=rules.find(item=>item.id===Number(id));
-    confirmAction('删除规则','「'+rule.name+'」将从该分组移除。','删除规则',()=>{
-      rules=rules.filter(item=>item!==rule); renderRules(); toast('规则已删除');
+    confirmAction('删除规则分组','将删除「'+group.name+'」及其中的规则。','删除分组',()=>{
+      groups=groups.filter(item=>item!==group);
+      if (currentGroup===group.id) currentGroup=groups[0]?.id;
+      renderRules(); toast('分组已删除');
     });
   },
-  'point-edit': ({id})=>breakpointEditor(breakpoints.find(item=>item.id===Number(id))),
-  'point-toggle': ({id})=>{
-    const point=breakpoints.find(item=>item.id===Number(id));
-    point.enabled=!point.enabled;
-    renderWorkshop(); $('page-workshop').querySelector('[data-action="point-toggle"][data-id="'+id+'"]').focus({preventScroll:true});
+  'group-select': ({id})=>{
+    currentGroup=Number(id); rulesView='text'; renderRules();
+    $('page-rules').querySelector('.group.selected .group-name').focus({preventScroll:true});
   },
-  'point-delete': ({id})=>{
-    breakpoints=breakpoints.filter(item=>item.id!==Number(id)); renderWorkshop(); toast('断点已删除');
+  'rules-view': ({value})=>{
+    rulesView=value; renderRules();
+    $('page-rules').querySelector('[data-action="rules-view"][aria-pressed=true]').focus({preventScroll:true});
+  },
+  'rule-snippets': (_,anchor)=>openPopover('snippets',ruleSnippets.map(([label,code],index)=>menuItem('snippet-insert',label,'plus',data('value',index))).join(''),anchor),
+  'snippet-insert': ({value})=>insertRule(ruleSnippets[Number(value)][1]),
+  'rule-error': ({value})=>{
+    const editor=$('text-rules');
+    const lines=editor.value.split('\n');
+    const start=lines.slice(0,Number(value)-1).reduce((size,line)=>size+line.length+1,0);
+    editor.focus(); editor.setSelectionRange(start,start+lines[Number(value)-1].length);
+    editor.scrollTop=Math.max(0,(Number(value)-3)*22);
+  },
+  'text-reset': ()=>{ delete currentRuleGroup().draft; renderRules(); $('text-rules').focus({preventScroll:true}); },
+  'value-select': ({value})=>{ currentValue=value; renderRules(); $('value-text').focus({preventScroll:true}); },
+  'value-new': valueEditor,
+  'value-copy': ()=>copy('{'+currentValue+'}','已复制 Value 引用'),
+  'value-delete': ()=>{
+    const name=currentValue;
+    const candidate=new Map(ruleValues);
+    candidate.delete(name);
+    try { checkValueChange(candidate); } catch(error) { $('value-error').textContent=error.message; return; }
+    confirmAction('删除 Value','将移除「'+name+'」及其内容。','删除',()=>{
+      ruleValues.delete(name); valueDrafts.delete(name); currentValue=ruleValues.keys().next().value;
+      renderRules(); toast('Value 已删除');
+    });
   },
   'point-test': chooseBreakpoint,
+  'point-toggle': ({value})=>{
+    const editor=$('text-rules');
+    const group=currentRuleGroup();
+    const lines=editor.value.split('\n');
+    const line=lines[Number(value)];
+    const disable=!line.startsWith(disabledBreakPrefix);
+    const original=disable ? line : line.slice(disabledBreakPrefix.length);
+    const replacement=disable ? disabledBreakPrefix+original : original;
+    lines[Number(value)]=replacement;
+    editor.value=lines.join('\n');
+    group.draft=editor.value;
+    const saved=group.source.split('\n');
+    const index=saved.indexOf(line);
+    if (index!==-1) {
+      saved[index]=replacement;
+      group.source=saved.join('\n');
+      group.compiled=compileRules(group.source).entries;
+    }
+    paintEditor();
+    $('break-list').querySelector('[data-value="'+value+'"]').focus({preventScroll:true});
+  },
   'point-abort': ()=>{
     const abort=dialogState?.onAbort;
     closeDialog(); abort?.();
   },
-  'composer-reset': ()=>{
-    composer={method:'GET',url:sampleDefinitions.json.url,headers:'Accept: application/json',body:'',source:null};
-    renderWorkshop(); $('composer').elements.url.focus({preventScroll:true});
-  },
-  'composer-import'() {
-    const rows = flows.map(flow=>[String(flow.id),'#'+flow.id+' '+flow.method+' '+flow.host+flow.path]);
-    openDialog({title:'从抓包记录带入',submit:'带入请求',content:field('请求记录',select('flow',rows,rows[0][0])),
-      onSubmit(form){ importComposer(takeFlow(form.get('flow'))); }});
-  },
   'copy-mcp-address': ()=>copy(mcpAddress(),'MCP 地址已复制'),
-  'mcp-toggle'() { mcpEnabled=!mcpEnabled; mcpResult=null; rerenderScroll('mcp',renderMcp,'mcp-toggle'); },
-  'mcp-redact'() { redactEnabled=!redactEnabled; mcpResult=null; rerenderScroll('mcp',renderMcp,'mcp-redact'); },
+  'mcp-toggle'() { mcpEnabled=!mcpEnabled; mcpResult=null; refreshSettings('mcp-toggle'); },
+  'mcp-redact'() { redactEnabled=!redactEnabled; mcpResult=null; refreshSettings('mcp-redact'); },
   'mcp-tool'({value}) {
-    mcpTool=value; mcpResult=null; rerenderScroll('mcp',renderMcp);
-    $('page-mcp').querySelector('[data-action="mcp-tool"][data-value="'+value+'"]').focus({preventScroll:true});
+    mcpTool=value; mcpResult=null; refreshSettings();
+    $('settings-pane').querySelector('[data-action="mcp-tool"][data-value="'+value+'"]').focus({preventScroll:true});
   },
   'mcp-run': simulateMcp,
   'mcp-config': ({value})=>showMcpConfig(value),
   'mcp-copy-token': ()=>copy(mockToken,'示例令牌已复制'),
   'mcp-reset-token': ()=>confirmAction('重置只读令牌','之前复制的示例配置需要重新生成。','重置令牌',()=>{
     mockToken='tap_demo_'+Array.from(crypto.getRandomValues(new Uint8Array(6)),byte=>byte.toString(16).padStart(2,'0')).join('');
-    rerenderScroll('mcp',renderMcp,'mcp-reset-token'); toast('已生成新的示例令牌');
+    refreshSettings('mcp-reset-token'); toast('已生成新的示例令牌');
   }),
-  'settings-anchor': ({value})=>jumpSettings(value),
+  'settings-tab': ({value},anchor)=>{ settingsTab=value; refreshSettings(); $('settings-pane').scrollTop=0; for (const tab of document.querySelectorAll('.settings-tab')) tab.setAttribute('aria-current',String(tab===anchor)); },
   'install-cert': ()=>confirmAction('模拟安装根证书','演示完成后，界面会显示证书已安装到系统钥匙串。','模拟安装',()=>{
-    settings.certificate=true; keepSettingsForm(); toast('模拟安装完成');
+    settings.certificate=true; refreshSettings(); toast('模拟安装完成');
   }),
   'export-cert': ()=>{ download('verge-tap-demo-ca.pem',demoCertificate,'application/x-pem-file'); toast('已导出示例证书'); },
   phone: phoneDialog,
@@ -1627,13 +1761,8 @@ const actions = {
     onSubmit(form){ addBypass(cleanDomain(form.get('domain'))); }}),
   'bypass-delete': ({value})=>{
     settings.bypass=settings.bypass.filter(domain=>domain!==value);
-    keepSettingsForm();
+    refreshSettings();
     toast('已移除 '+value,()=>{ if (!settings.bypass.includes(value)) addBypass(value); });
-  },
-  detect() {
-    settings.detect=!settings.detect;
-    $('page-settings').querySelector('[data-action="detect"]').setAttribute('aria-checked',String(settings.detect));
-    renderRail(); toast(settings.detect ? '已开启自动发现' : '已关闭自动发现');
   },
   'close-dialog': closeDialog,
 };
@@ -1641,12 +1770,12 @@ const actions = {
 document.addEventListener('click',event=>{
   hideTooltip();
   const element = event.target.closest('[data-action]');
-  if (popoverState && !event.target.closest('#popover') && !['samples','flow-menu','verge'].includes(element?.dataset.action)) closePopover();
+  if (popoverState && !event.target.closest('#popover') && !['samples','flow-menu','group-menu','rule-snippets'].includes(element?.dataset.action)) closePopover();
   if (!element || element.disabled) {
     if (event.target===$('dialog') && !dialogState?.onAbort) closeDialog();
     return;
   }
-  if (element.closest('#popover') && popoverState?.kind!=='verge') closePopover(true);
+  if (element.closest('#popover') && popoverState) closePopover(true);
   actions[element.dataset.action]?.(element.dataset,element);
 });
 document.addEventListener('contextmenu',event=>{
@@ -1656,55 +1785,63 @@ document.addEventListener('contextmenu',event=>{
   showFlowMenu(takeFlow(row.dataset.id),null,{x:event.clientX,y:event.clientY});
 });
 document.addEventListener('input',event=>{
-  if (event.target.id==='search') renderRows();
-  preserveComposer(event);
-  preserveRulesSource(event);
+  const target=event.target;
+  if (target.id==='search') renderRows();
+  else if (target.id==='text-rules') { currentRuleGroup().draft=target.value; paintEditor(); }
+  else if (target.id==='value-text') valueDrafts.set(currentValue,target.value);
+  else if (target.form?.id==='settings-form') settingsDraft[target.name]=target.value;
 });
+document.addEventListener('scroll',event=>{ if (event.target.id==='text-rules') syncEditor(); },true);
 document.addEventListener('change',event=>{
   const target = event.target;
-  if (target.id==='rule-kind') {
-    $('rule-value-label').textContent = ruleTypes[target.value][1];
-    $('rule-value').placeholder = ruleTypes[target.value][2];
-  } else if (target.id==='system-owner') {
-    settings.owner=target.value;
-    toast(settings.owner==='off' ? '已模拟关闭系统代理' : '已模拟将系统代理交给 '+settings.owner);
+  if (target.dataset.groupCheck) {
+    const group=groups.find(item=>item.id===Number(target.dataset.groupCheck));
+    group.enabled=target.checked;
+    renderRules(); document.querySelector('[data-group-check="'+group.id+'"]').focus({preventScroll:true});
   } else if (target.id==='mcp-flow') {
-    mcpSelection=Number(target.value); mcpResult=null; $('mcp-result')?.remove();
+    mcpSelection=Number(target.value); mcpResult=null; refreshSettings(); $('mcp-flow').focus({preventScroll:true});
   } else if (target.name==='upstream' && target.form?.id==='settings-form') {
-    upstreamDraft=target.value;
-    keepSettingsForm();
-    const newInput = $('settings-form').elements.manual;
-    (newInput || $('settings-form').elements.upstream).focus({preventScroll:true});
+    settingsDraft.upstream=target.value;
+    refreshSettings(); $('settings-form').elements.upstream.focus({preventScroll:true});
   }
-  preserveComposer(event);
 });
 document.addEventListener('submit',async event=>{
   const form = event.target;
-  if (!['modal-form','composer','text-rules-form','settings-form'].includes(form.id)) return;
+  const slots = {'modal-form':'modal-error','text-rules-form':'text-rules-error','value-form':'value-error','settings-form':'settings-error'};
+  if (!Object.hasOwn(slots,form.id)) return;
   event.preventDefault();
   const values = new FormData(form);
-  const slot = {'modal-form':'modal-error',composer:'composer-error','text-rules-form':'text-rules-error','settings-form':'settings-error'}[form.id];
   try {
     if (form.id==='modal-form') {
       const current = dialogState;
       const result = await current?.onSubmit?.(values);
       if (result!==false && current===dialogState) closeDialog();
-    } else if (form.id==='composer') {
-      $('composer-error').textContent='';
-      saveComposer(form);
     } else if (form.id==='text-rules-form') {
-      const parsed = readRuleSource(values.get('source'),currentGroup);
-      rules = rules.filter(rule=>rule.group!==currentGroup).concat(parsed.map(rule=>({...rule,id:++ruleId})));
-      textDrafts.delete(currentGroup); renderRules(); toast('文本规则已应用');
+      const source = values.get('source');
+      const {entries,errors} = compileRules(source);
+      if (errors.size) { paintEditor(); $('text-rules-error').querySelector('button').focus(); return; }
+      const group = currentRuleGroup();
+      Object.assign(group,{source,compiled:entries});
+      delete group.draft;
+      paintEditor(); toast('规则已保存');
+    } else if (form.id==='value-form') {
+      const candidate = new Map(ruleValues);
+      const value = values.get('value');
+      candidate.set(currentValue,value);
+      checkValueChange(candidate);
+      ruleValues.set(currentValue,value);
+      valueDrafts.delete(currentValue);
+      $('value-error').textContent='';
+      refreshRules(); toast('Value 已保存');
     } else {
       const mode = values.get('upstream');
       const manual = mode==='manual' ? flowUrl(values.get('manual'),['http:','https:']).href : settings.manual;
       Object.assign(settings,{port:Number(values.get('port')),limit:Number(values.get('limit')),upstream:mode,manual});
-      upstreamDraft=null;
-      rerenderScroll('settings',renderSettings); renderRail(); toast('设置已保存');
+      for (const key of Object.keys(settingsDraft)) delete settingsDraft[key];
+      refreshSettings(); renderRail(); toast('设置已保存');
     }
   } catch (error) {
-    const message = $(slot);
+    const message = $(slots[form.id]);
     if (message) message.textContent=error.message;
   }
 });
@@ -1759,9 +1896,9 @@ $('tabs').addEventListener('keydown',event=>{
 });
 document.addEventListener('keydown',event=>{
   if (dialogState) {
-    if (event.key==='Escape') { event.preventDefault(); closeDialog(); }
+    if (event.key==='Escape') { event.preventDefault(); dismissDialog(); }
     if (event.key==='Tab') {
-      const focusable = [...$('dialog').querySelectorAll('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled)')];
+      const focusable = [...$('dialog').querySelectorAll('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled)')].filter(element=>!element.closest('[hidden]'));
       const first = focusable[0],last = focusable.at(-1);
       if (event.shiftKey && document.activeElement===first) { event.preventDefault(); last.focus(); }
       else if (!event.shiftKey && document.activeElement===last) { event.preventDefault(); first.focus(); }
@@ -1770,7 +1907,7 @@ document.addEventListener('keydown',event=>{
   }
   if (popoverState) {
     if (event.key==='Escape') { event.preventDefault(); closePopover(true); }
-    if (popoverState?.kind!=='verge' && ['ArrowDown','ArrowUp','Home','End'].includes(event.key) && event.target.closest('#popover')) {
+    if (['ArrowDown','ArrowUp','Home','End'].includes(event.key) && event.target.closest('#popover')) {
       event.preventDefault();
       const items = [...$('popover').querySelectorAll('button')];
       const index = items.indexOf(document.activeElement);
@@ -1779,13 +1916,14 @@ document.addEventListener('keydown',event=>{
     }
     return;
   }
-  if (event.altKey && !event.ctrlKey && /^[1-5]$/.test(event.key)) {
+  if (event.altKey && !event.ctrlKey && /^[1-3]$/.test(event.key)) {
     event.preventDefault(); navigate(pages[Number(event.key)-1][0],true);
   }
 });
 $('modal-close').innerHTML = button('close-dialog','关闭','x',{className:'compact ghost',iconOnly:true});
 $('brand-mark').innerHTML = icon('mark');
 $('search-icon').innerHTML = icon('search');
+refreshRules();
 seedFlows();
 applyTheme(theme);
 navigate('traffic');
