@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
@@ -11,13 +12,11 @@ import (
 	"github.com/verge-tap/verge-tap/core/internal/tap"
 )
 
+var version = "dev"
+
 func main() {
-	dir, err := tap.ConfigDir()
-	if err != nil {
-		log.Fatal(err)
-	}
 	var cfg tap.Config
-	flag.StringVar(&cfg.Dir, "dir", dir, "Tap configuration and capture directory")
+	flag.StringVar(&cfg.Dir, "dir", "", "Tap configuration and capture directory")
 	flag.IntVar(&cfg.ProxyPort, "proxy-port", 8787, "proxy port (0 picks an available port)")
 	flag.IntVar(&cfg.APIPort, "api-port", 0, "control API port (0 picks an available port)")
 	flag.StringVar(&cfg.Upstream, "upstream", "", "auto, direct, or an HTTP(S) proxy URL")
@@ -25,7 +24,20 @@ func main() {
 	flag.StringVar(&cfg.LANHost, "lan-host", "", "opt in to proxy and CA download on a private local IPv4 address")
 	bypass := flag.String("bypass", "", "comma-separated CONNECT hosts or *.suffix patterns to tunnel")
 	list := flag.String("bypass-file", "", "path to a newline-delimited CONNECT bypass list")
+	showVersion := flag.Bool("version", false, "print the release version and exit")
+	flag.BoolVar(&cfg.AppManaged, "app-managed", false, "remove session credentials on shutdown when launched by Verge Tap.app")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println("verge-tapd " + version)
+		return
+	}
+	var err error
+	if cfg.Dir == "" {
+		cfg.Dir, err = tap.ConfigDir()
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
 	if *bypass != "" || *list != "" {
 		cfg.Bypass, err = tap.ParseBypass(*bypass, *list)
 		if err != nil {

@@ -38,6 +38,7 @@ type Config struct {
 	Bypass             []string
 	VergeRuntime       string
 	LANHost            string
+	AppManaged         bool
 }
 
 func ConfigDir() (string, error) {
@@ -220,6 +221,9 @@ func Run(ctx context.Context, cfg Config) (runErr error) {
 	control, err := openControls(ctx, dir, configRoot, cfg, addresses)
 	if err != nil {
 		return err
+	}
+	if cfg.AppManaged {
+		defer func() { runErr = errors.Join(runErr, control.clearSessionTokens()) }()
 	}
 	ca, err := OpenCA(dir)
 	if err != nil {

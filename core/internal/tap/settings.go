@@ -98,6 +98,10 @@ func openControls(ctx context.Context, dir, root string, cfg Config, addresses [
 	}
 	c.rules.Store(rules)
 	creds := credentials{UI: token(), MCP: token()}
+	// The live session file takes precedence, including after a crash or a CLI run.
+	if err := loadJSON(filepath.Join(dir, "mcp-token.json"), &creds); err != nil {
+		return nil, err
+	}
 	if err := loadJSON(filepath.Join(dir, "tokens.json"), &creds); err != nil {
 		return nil, err
 	}
@@ -114,6 +118,14 @@ func (c *controls) saveTokens(creds credentials) error {
 	}
 	c.tokens.Store(&creds)
 	return nil
+}
+
+func (c *controls) clearSessionTokens() error {
+	// Preserve the MCP credential independently of the desktop session.
+	if err := writeJSONFile(filepath.Join(c.dir, "mcp-token.json"), map[string]string{"mcp": c.tokens.Load().MCP}); err != nil {
+		return err
+	}
+	return os.Remove(filepath.Join(c.dir, "tokens.json"))
 }
 
 var domainLabel = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)

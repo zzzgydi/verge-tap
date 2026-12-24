@@ -27,10 +27,12 @@
         }
       ]
     },
+    "application": true,
     "clipboard": true,
     "homeDir": true,
     "picker": true,
     "process": {
+      "execute": ["/bin/kill"],
       "env": [
         "VERGE_TAP_API",
         "VERGE_TAP_TOKEN",

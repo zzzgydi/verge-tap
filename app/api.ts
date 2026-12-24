@@ -1,7 +1,3 @@
-import { readFile } from "fs/promises";
-import { homedir, platform } from "os";
-import process from "process";
-
 export type Flow = {
   id: number;
   commit_seq: number;
@@ -33,6 +29,7 @@ export type Detail = Flow & {
   sse_events?: { offset_ms: number; event: string; id?: string; data: string }[];
 };
 export type Status = {
+  pid: number;
   paused: boolean;
   api_addr: string;
   proxy_addr: string;
@@ -72,19 +69,6 @@ export function query(filters: Record<string, string | number>): string {
   return Object.entries(filters)
     .map(([key, value]) => encodeURIComponent(key) + "=" + encodeURIComponent(value))
     .join("&");
-}
-
-export async function discover(): Promise<Client> {
-  const { env } = process;
-  if (env.VERGE_TAP_API && env.VERGE_TAP_TOKEN) return new Client(env.VERGE_TAP_API, env.VERGE_TAP_TOKEN);
-  const home = homedir();
-  const root = platform() === "macos" ? home + "/Library/Application Support"
-    : platform() === "windows" ? env.APPDATA || home + "/AppData/Roaming"
-    : env.XDG_CONFIG_HOME || home + "/.config";
-  const dir = root + "/verge-tap";
-  const runtime: { api_addr: string } = JSON.parse(await readFile(dir + "/runtime.json", "utf8"));
-  const credentials: { ui: string } = JSON.parse(await readFile(dir + "/tokens.json", "utf8"));
-  return new Client(runtime.api_addr, credentials.ui);
 }
 
 export class Client {

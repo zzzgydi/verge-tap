@@ -29,9 +29,15 @@ type localTap struct {
 
 func startLocalTap(t *testing.T, dir string) *localTap {
 	t.Helper()
+	return startLocalTapWithConfig(t, Config{Dir: dir})
+}
+
+func startLocalTapWithConfig(t *testing.T, cfg Config) *localTap {
+	t.Helper()
+	dir := cfg.Dir
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &localTap{t: t, dir: dir, cancel: cancel, done: make(chan error, 1)}
-	go func() { l.done <- Run(ctx, Config{Dir: dir}) }()
+	go func() { l.done <- Run(ctx, cfg) }()
 	t.Cleanup(l.stop)
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -577,6 +583,30 @@ func TestSettingsPersistenceAndMCP(t *testing.T) {
 		t.Fatalf("settings not persisted: %+v", persisted)
 	}
 	checkMCP(rotated.Token, 200)
+}
+
+func TestAppManagedSessionCleanup(t *testing.T) {
+	dir := t.TempDir()
+	cli := startLocalTap(t, dir)
+	cli.stop()
+	app := startLocalTapWithConfig(t, Config{Dir: dir, AppManaged: true})
+	if app.tokens.MCP != cli.tokens.MCP || app.tokens.UI == cli.tokens.UI {
+		t.Fatal("App did not reuse the MCP token and rotate the UI token")
+	}
+	var rotated struct {
+		Token string `json:"mcp_token"`
+	}
+	app.call("POST", "/api/settings/mcp/rotate-token", nil, &rotated)
+	app.stop()
+	for _, file := range []string{"runtime.json", "tokens.json"} {
+		if _, err := os.Stat(filepath.Join(dir, file)); !os.IsNotExist(err) {
+			t.Fatalf("%s remains after App shutdown: %v", file, err)
+		}
+	}
+	restarted := startLocalTap(t, dir)
+	if restarted.tokens.MCP != rotated.Token || restarted.tokens.UI == app.tokens.UI {
+		t.Fatal("restart did not reuse the rotated MCP token and rotate the UI token")
+	}
 }
 
 func TestHTTPSBypassHotUpdate(t *testing.T) {

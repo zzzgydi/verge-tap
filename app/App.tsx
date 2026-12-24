@@ -1,7 +1,8 @@
 import { Clipboard, Text, View, effect, mount, reduceMotion, setColorScheme, signal } from "nsh";
 import { DataTable, Input, ResizablePanel, ResizablePanelGroup, TitleBar, type DataTableColumn, type DataTableSort } from "nsh/base";
-import { Menu, Window } from "nsh/desktop";
-import { Client, discover, parseFilter, query, type Detail, type Draft, type Flow, type Page, type Pending, type Preview, type RuleSet, type Settings, type Status } from "./api";
+import { Application, Menu, Window } from "nsh/desktop";
+import { connect, stopSidecar } from "./daemon";
+import { Client, parseFilter, query, type Detail, type Draft, type Flow, type Page, type Pending, type Preview, type RuleSet, type Settings, type Status } from "./api";
 import { FlowDetail, bytes } from "./FlowDetail";
 import { RequestSheets } from "./RequestSheets";
 import { RulePage } from "./RulePage";
@@ -107,8 +108,7 @@ function App() {
       if (polling) return;
       polling = true;
       try {
-        const api = current ?? await discover();
-        const snapshot = await api.json<Status>("/api/status");
+        const { api, snapshot } = await connect(current);
         if (canceled) return;
         if (api !== current) { current = api; client.set(api); }
         status.set(snapshot);
@@ -390,5 +390,22 @@ function App() {
   </View></Notifications.Provider>;
 }
 
-mount(() => <Window id="main" title="Verge Tap" defaultSize={{ width: 1220, height: 760 }} minSize={{ width: 960, height: 640 }}
-  titleBar={{ style: "hidden", height: 38, controls: "system" }}><App /></Window>);
+let quitting = false;
+async function quit() {
+  if (quitting) return;
+  quitting = true;
+  try {
+    await stopSidecar();
+  } catch (error) {
+    console.error(error);
+  } finally {
+    Application.quit();
+  }
+}
+
+mount(() => {
+  Application.on("quitRequest", () => void quit());
+  Application.setQuitRequestOptions({ system: true });
+  return <Window id="main" title="Verge Tap" defaultSize={{ width: 1220, height: 760 }} minSize={{ width: 960, height: 640 }}
+    closeOnPress={false} onClosePress={() => void quit()} titleBar={{ style: "hidden", height: 38, controls: "system" }}><App /></Window>;
+});
