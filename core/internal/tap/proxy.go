@@ -1,0 +1,502 @@
+package tap
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/net/http2"
+)
+
+type Proxy struct {
+	ca          *CA
+	store       *Store
+	transport   *http.Transport
+	upgrades    *http.Transport
+	dialer      net.Dialer
+	upstream    *url.URL
+	bypass      []string
+	mu          sync.Mutex
+	closed      bool
+	connections map[net.Conn]struct{}
+	workers     sync.WaitGroup
+}
+
+func NewProxy(ca *CA, store *Store, upstream *url.URL, bypass []string, roots *x509.CertPool) *Proxy {
+	p := &Proxy{ca: ca, store: store, upstream: upstream, bypass: bypass, connections: make(map[net.Conn]struct{}), dialer: net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}}
+	p.transport = &http.Transport{DialContext: p.dialer.DialContext, ForceAttemptHTTP2: true, DisableCompression: true, MaxIdleConns: 128, MaxIdleConnsPerHost: 16, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ExpectContinueTimeout: time.Second, ResponseHeaderTimeout: 60 * time.Second, TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}
+	if upstream != nil {
+		p.transport.Proxy = http.ProxyURL(upstream)
+	}
+	p.upgrades = p.transport.Clone()
+	p.upgrades.ForceAttemptHTTP2 = false
+	p.upgrades.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+	p.upgrades.TLSClientConfig.NextProtos = []string{"http/1.1"}
+	return p
+}
+
+func (p *Proxy) track(c net.Conn) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return false
+	}
+	p.connections[c] = struct{}{}
+	return true
+}
+
+func (p *Proxy) untrack(c net.Conn) { p.mu.Lock(); delete(p.connections, c); p.mu.Unlock() }
+
+func (p *Proxy) Close() {
+	p.mu.Lock()
+	p.closed = true
+	for c := range p.connections {
+		c.Close()
+	}
+	p.mu.Unlock()
+	p.transport.CloseIdleConnections()
+	p.upgrades.CloseIdleConnections()
+	p.workers.Wait()
+}
+
+func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		http.Error(w, "proxy shutting down", 503)
+		return
+	}
+	p.workers.Add(1)
+	p.mu.Unlock()
+	defer p.workers.Done()
+	if r.Method == http.MethodConnect {
+		p.connect(w, r)
+		return
+	}
+	if r.URL.Scheme != "http" || r.URL.Host == "" || r.URL.User != nil {
+		http.Error(w, "use an explicit HTTP proxy request", 400)
+		return
+	}
+	p.forward(w, r, r.URL.Host, "http")
+}
+
+func hostOnly(host string) string {
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	return strings.TrimRight(strings.ToLower(strings.Trim(host, "[]")), ".")
+}
+
+func (p *Proxy) isBypass(host string) bool {
+	for _, pattern := range p.bypass {
+		pattern = strings.TrimRight(strings.ToLower(strings.TrimSpace(pattern)), ".")
+		if pattern == host || (strings.HasPrefix(pattern, "*.") && strings.HasSuffix(host, pattern[1:])) {
+			return true
+		}
+	}
+	return false
+}
+
+type bufferedConn struct {
+	net.Conn
+	reader *bufio.Reader
+}
+
+func (c *bufferedConn) Read(b []byte) (int, error) { return c.reader.Read(b) }
+func (c *bufferedConn) CloseWrite() error {
+	if writer, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return writer.CloseWrite()
+	}
+	return c.Conn.Close()
+}
+
+func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
+	target := r.Host
+	host, port, err := net.SplitHostPort(target)
+	number, portErr := strconv.Atoi(port)
+	if err != nil || host == "" || portErr != nil || number < 1 || number > 65535 || strings.ContainsAny(host, " /?#@") {
+		http.Error(w, "invalid CONNECT authority", 400)
+		return
+	}
+	host = hostOnly(host)
+	if host == "" {
+		http.Error(w, "missing CONNECT host", 400)
+		return
+	}
+	bypass := p.isBypass(host)
+	var remote net.Conn
+	var cert *tls.Certificate
+	if bypass {
+		remote, err = p.openTunnel(r.Context(), target)
+		if err == nil {
+			defer remote.Close()
+			if !p.track(remote) {
+				return
+			}
+			defer p.untrack(remote)
+		}
+	} else {
+		cert, err = p.ca.certificate(host)
+	}
+	if err != nil {
+		http.Error(w, err.Error(), 502)
+		return
+	}
+	conn, buf, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	if !p.track(conn) {
+		return
+	}
+	defer p.untrack(conn)
+	if _, err = buf.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+		return
+	}
+	if err = buf.Flush(); err != nil {
+		return
+	}
+	client := &bufferedConn{conn, buf.Reader}
+	if bypass {
+		tunnel(client, remote)
+		return
+	}
+	tlsConn := tls.Server(client, &tls.Config{Certificates: []tls.Certificate{*cert}, NextProtos: []string{"h2", "http/1.1"}, MinVersion: tls.VersionTLS12})
+	tlsConn.SetDeadline(time.Now().Add(10 * time.Second))
+	if err := tlsConn.HandshakeContext(r.Context()); err != nil {
+		return
+	}
+	tlsConn.SetDeadline(time.Time{})
+	state := tlsConn.ConnectionState()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, inner *http.Request) {
+		expected := target
+		supplied := inner.Host
+		if _, _, err := net.SplitHostPort(supplied); err != nil {
+			supplied = net.JoinHostPort(hostOnly(supplied), "443")
+		}
+		if !strings.EqualFold(supplied, expected) || inner.Method == http.MethodConnect || inner.URL.IsAbs() {
+			http.Error(w, "request does not match CONNECT authority", http.StatusMisdirectedRequest)
+			return
+		}
+		p.forward(w, inner, target, "https")
+	})
+	if state.NegotiatedProtocol == "h2" {
+		(&http2.Server{IdleTimeout: 90 * time.Second}).ServeConn(tlsConn, &http2.ServeConnOpts{Context: r.Context(), Handler: handler})
+		return
+	}
+	listener := &connListener{conn: tlsConn, done: make(chan struct{})}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 64 << 10, BaseContext: func(net.Listener) context.Context { return r.Context() }}
+	_ = server.Serve(listener)
+}
+
+// The listener delegates HTTP/1 parsing, keep-alive and trailers to net/http.
+type connListener struct {
+	conn net.Conn
+	used bool
+	done chan struct{}
+}
+
+func (l *connListener) Accept() (net.Conn, error) {
+	if l.used {
+		<-l.done
+		return nil, net.ErrClosed
+	}
+	l.used = true
+	return &oneConn{Conn: l.conn, done: l.done}, nil
+}
+func (l *connListener) Close() error   { return nil }
+func (l *connListener) Addr() net.Addr { return l.conn.LocalAddr() }
+
+type oneConn struct {
+	net.Conn
+	done chan struct{}
+	once sync.Once
+}
+
+func (c *oneConn) Close() error {
+	err := c.Conn.Close()
+	c.once.Do(func() { close(c.done) })
+	return err
+}
+
+func tunnel(a, b net.Conn) {
+	done := make(chan struct{})
+	copyHalf := func(dst, src net.Conn) {
+		_, err := io.Copy(dst, src)
+		if writer, ok := dst.(interface{ CloseWrite() error }); err == nil && ok {
+			writer.CloseWrite()
+		} else {
+			a.Close()
+			b.Close()
+		}
+	}
+	go func() { copyHalf(a, b); close(done) }()
+	copyHalf(b, a)
+	<-done
+}
+
+func (p *Proxy) openTunnel(ctx context.Context, target string) (net.Conn, error) {
+	if p.upstream == nil {
+		return p.dialer.DialContext(ctx, "tcp", target)
+	}
+	u := p.upstream
+	conn, err := p.dialer.DialContext(ctx, "tcp", u.Host)
+	if err != nil {
+		return nil, err
+	}
+	conn.SetDeadline(time.Now().Add(10 * time.Second))
+	if u.Scheme == "https" {
+		secure := tls.Client(conn, &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12, RootCAs: p.transport.TLSClientConfig.RootCAs})
+		if err := secure.HandshakeContext(ctx); err != nil {
+			conn.Close()
+			return nil, err
+		}
+		conn = secure
+	}
+	req := &http.Request{Method: http.MethodConnect, URL: &url.URL{Opaque: target}, Host: target, Header: make(http.Header)}
+	if u.User != nil {
+		user, password := u.User.Username(), ""
+		password, _ = u.User.Password()
+		req.SetBasicAuth(user, password)
+		req.Header.Set("Proxy-Authorization", req.Header.Get("Authorization"))
+		req.Header.Del("Authorization")
+	}
+	if err = req.Write(conn); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	reader := bufio.NewReader(conn)
+	res, err := http.ReadResponse(reader, req)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	if res.StatusCode != 200 {
+		conn.Close()
+		return nil, fmt.Errorf("upstream CONNECT returned %s", res.Status)
+	}
+	conn.SetDeadline(time.Time{})
+	return &bufferedConn{conn, reader}, nil
+}
+
+func cleanHeaders(h http.Header) {
+	for _, value := range h.Values("Connection") {
+		for _, name := range strings.Split(value, ",") {
+			h.Del(strings.TrimSpace(name))
+		}
+	}
+	for _, name := range []string{"Connection", "Proxy-Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization", "TE", "Trailer", "Transfer-Encoding", "Upgrade"} {
+		h.Del(name)
+	}
+}
+
+func hasToken(values []string, token string) bool {
+	for _, value := range values {
+		for _, part := range strings.Split(value, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), token) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+type requestCapture struct {
+	io.ReadCloser
+	mu           sync.Mutex
+	active       *capture
+	store        *Store
+	source, dest http.Header
+	trailers     http.Header
+}
+
+func (c *requestCapture) Read(b []byte) (int, error) {
+	n, err := c.ReadCloser.Read(b)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.store.Add(c.active, 0, b[:n])
+	if errors.Is(err, io.EOF) {
+		for k := range c.dest {
+			c.dest[k] = c.source[k]
+		}
+		c.trailers = c.dest.Clone()
+	}
+	return n, err
+}
+func (c *requestCapture) detach() http.Header {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.active = nil
+	return c.trailers
+}
+
+func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme string) {
+	out := r.Clone(r.Context())
+	out.URL.Scheme, out.URL.Host = scheme, target
+	out.RequestURI = ""
+	c := p.store.Begin(Flow{Summary: Summary{Method: r.Method, Scheme: scheme, Host: r.Host, Path: r.URL.RequestURI(), Protocol: r.Proto}, RequestHeaders: r.Header.Clone()})
+	var flow *Flow
+	if c != nil {
+		flow = &c.flow
+	}
+	var body *requestCapture
+	if r.Body != nil && r.Body != http.NoBody {
+		out.Trailer = r.Trailer.Clone()
+		cleanHeaders(out.Trailer)
+		body = &requestCapture{ReadCloser: r.Body, active: c, store: p.store, source: r.Trailer, dest: out.Trailer}
+		out.Body = body
+	}
+	finish := func() {
+		if body != nil {
+			trailers := body.detach()
+			if c != nil {
+				flow.RequestTrailers = trailers
+			}
+		}
+		p.store.Finish(c)
+		c = nil
+	}
+	defer finish()
+	upgrade := strings.EqualFold(r.Header.Get("Upgrade"), "websocket") && hasToken(r.Header.Values("Connection"), "upgrade")
+	teTrailers := hasToken(r.Header.Values("TE"), "trailers")
+	cleanHeaders(out.Header)
+	if teTrailers {
+		out.Header.Set("TE", "trailers")
+	}
+	transport := p.transport
+	if upgrade {
+		out.Header.Set("Connection", "Upgrade")
+		out.Header.Set("Upgrade", "websocket")
+		transport = p.upgrades
+	}
+	res, err := transport.RoundTrip(out)
+	if err != nil {
+		if flow != nil {
+			flow.Status = 502
+			flow.Error = err.Error()
+		}
+		http.Error(w, "upstream request failed: "+err.Error(), 502)
+		return
+	}
+	defer res.Body.Close()
+	isSSE := strings.EqualFold(strings.TrimSpace(strings.SplitN(res.Header.Get("Content-Type"), ";", 2)[0]), "text/event-stream")
+	if flow != nil {
+		flow.Status = res.StatusCode
+		flow.UpstreamProtocol = res.Proto
+		flow.ContentType = res.Header.Get("Content-Type")
+		flow.HeadersMS = time.Since(c.start).Milliseconds()
+		flow.IsSSE = isSSE
+		flow.ResponseHeaders = res.Header.Clone()
+	}
+	if upgrade && res.StatusCode == http.StatusSwitchingProtocols {
+		p.websocket(w, res, c, finish)
+		return
+	}
+	cleanHeaders(res.Header)
+	for k, values := range res.Header {
+		w.Header()[k] = values
+	}
+	for k := range res.Trailer {
+		w.Header().Add("Trailer", k)
+	}
+	w.WriteHeader(res.StatusCode)
+	controller := http.NewResponseController(w)
+	if isSSE {
+		_ = controller.Flush()
+	}
+	var parser *sseParser
+	if isSSE && c != nil && (res.Header.Get("Content-Encoding") == "" || strings.EqualFold(res.Header.Get("Content-Encoding"), "identity")) {
+		parser = &sseParser{flow: flow, start: c.start}
+	}
+	buf := make([]byte, chunkSize)
+	for {
+		n, readErr := res.Body.Read(buf)
+		if n > 0 {
+			sent, writeErr := w.Write(buf[:n])
+			if isSSE && writeErr == nil {
+				writeErr = controller.Flush()
+			}
+			if parser != nil {
+				parser.add(buf[:sent])
+			}
+			p.store.Add(c, 1, buf[:sent])
+			if writeErr != nil {
+				if flow != nil {
+					flow.Error = writeErr.Error()
+				}
+				break
+			}
+		}
+		if readErr != nil {
+			if !errors.Is(readErr, io.EOF) {
+				if flow != nil {
+					flow.Error = readErr.Error()
+				}
+				panic(http.ErrAbortHandler)
+			}
+			for k, values := range res.Trailer {
+				w.Header()[http.TrailerPrefix+k] = values
+			}
+			if flow != nil {
+				flow.ResponseTrailers = res.Trailer.Clone()
+			}
+			break
+		}
+	}
+}
+
+func (p *Proxy) websocket(w http.ResponseWriter, res *http.Response, c *capture, finish func()) {
+	upstream, ok := res.Body.(io.ReadWriteCloser)
+	if !ok || !strings.EqualFold(res.Header.Get("Upgrade"), "websocket") || !hasToken(res.Header.Values("Connection"), "upgrade") {
+		http.Error(w, "invalid WebSocket upgrade", 502)
+		return
+	}
+	client, buf, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		http.Error(w, "WebSocket upgrade requires HTTP/1.1", 502)
+		return
+	}
+	defer client.Close()
+	if !p.track(client) {
+		return
+	}
+	defer p.untrack(client)
+	// A WebSocket connection has no HTTP body framing after the handshake.
+	cleanHeaders(res.Header)
+	res.Header.Set("Connection", "Upgrade")
+	res.Header.Set("Upgrade", "websocket")
+	if _, err := buf.WriteString("HTTP/1.1 101 Switching Protocols\r\n"); err != nil {
+		return
+	}
+	if err := res.Header.Write(buf); err != nil {
+		return
+	}
+	if _, err := buf.WriteString("\r\n"); err != nil {
+		return
+	}
+	if err := buf.Flush(); err != nil {
+		return
+	}
+	if c != nil {
+		c.flow.Protocol += " / WebSocket"
+		finish()
+	}
+	done := make(chan struct{})
+	go func() { _, _ = io.Copy(upstream, buf.Reader); upstream.Close(); close(done) }()
+	_, _ = io.Copy(client, upstream)
+	client.Close()
+	upstream.Close()
+	<-done
+}

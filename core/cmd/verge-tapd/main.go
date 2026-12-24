@@ -1,0 +1,37 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/verge-tap/verge-tap/core/internal/tap"
+)
+
+func main() {
+	dir, err := tap.ConfigDir()
+	if err != nil {
+		log.Fatal(err)
+	}
+	var cfg tap.Config
+	flag.StringVar(&cfg.Dir, "dir", dir, "Tap configuration and capture directory")
+	flag.IntVar(&cfg.ProxyPort, "proxy-port", 8787, "proxy port (0 picks an available port)")
+	flag.IntVar(&cfg.APIPort, "api-port", 0, "control API port (0 picks an available port)")
+	flag.StringVar(&cfg.Upstream, "upstream", "auto", "auto, direct, or an HTTP(S) proxy URL")
+	flag.StringVar(&cfg.VergeRuntime, "verge-runtime", "", "override the Verge runtime.json path")
+	bypass := flag.String("bypass", "", "comma-separated CONNECT hosts or *.suffix patterns to tunnel")
+	list := flag.String("bypass-file", "", "path to a newline-delimited CONNECT bypass list")
+	flag.Parse()
+	cfg.Bypass, err = tap.ParseBypass(*bypass, *list)
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := tap.Run(ctx, cfg); err != nil {
+		log.Fatal(err)
+	}
+}
