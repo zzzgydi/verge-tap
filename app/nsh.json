@@ -4,7 +4,12 @@
   "version": "0.1.0",
   "build": 1,
   "window": {
-    "title": "Verge Tap"
+    "title": "Verge Tap",
+    "titleBar": {
+      "style": "hidden",
+      "height": 38,
+      "controls": "system"
+    }
   },
   "capabilities": {
     "network": {
@@ -49,7 +54,7 @@
   "theme": {
     "cssVars": {
       "light": {
-        "background": "#fdfeff",
+        "background": "#ffffff",
         "foreground": "#131622",
         "muted": "#eef0f7",
         "muted-foreground": "#555b70",
@@ -59,13 +64,24 @@
         "accent-foreground": "#6d28d9",
         "primary": "#6d28d9",
         "primary-foreground": "#ffffff",
-        "tap-frame": "#f3f5fb",
+        "tap-frame": "#f0f1f8",
         "tap-raised": "#ffffff",
         "tap-green": "#0f6e3c",
-        "tap-danger": "#be123c"
+        "tap-danger": "#be123c",
+        "tap-well": "#f7f8fc",
+        "tap-hover": "#f3f5fb",
+        "tap-primary-hover": "#7c3aed",
+        "tap-primary-pressed": "#5b21b6",
+        "tap-accent-hover": "#e8dffd",
+        "tap-warning": "#854d0e",
+        "tap-warning-fill": "#fdf3e3",
+        "tap-warning-hover": "#faeacf",
+        "tap-danger-fill": "#fdf1f3",
+        "tap-danger-hover": "#fbe5ea",
+        "tap-scrim": "#15182765"
       },
       "dark": {
-        "background": "#11131a",
+        "background": "#151822",
         "foreground": "#f3f5fa",
         "muted": "#181b26",
         "muted-foreground": "#aeb3ca",
@@ -78,7 +94,18 @@
         "tap-frame": "#0b0d13",
         "tap-raised": "#202433",
         "tap-green": "#4ade80",
-        "tap-danger": "#fd7c90"
+        "tap-danger": "#fd7c90",
+        "tap-well": "#11131a",
+        "tap-hover": "#1e2230",
+        "tap-primary-hover": "#d2a8ff",
+        "tap-primary-pressed": "#b274fb",
+        "tap-accent-hover": "#312644",
+        "tap-warning": "#fbbf24",
+        "tap-warning-fill": "#322718",
+        "tap-warning-hover": "#40311c",
+        "tap-danger-fill": "#321f2b",
+        "tap-danger-hover": "#422632",
+        "tap-scrim": "#05060bb0"
       }
     }
   }

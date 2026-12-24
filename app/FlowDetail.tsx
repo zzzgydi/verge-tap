@@ -1,7 +1,7 @@
 import { Scroll, Text, View, effect, signal } from "nsh";
 import type { Client, Detail, Headers, Preview } from "./api";
 import { query } from "./api";
-import { Action, caption, line } from "./ui";
+import { Action, Segments, caption, line, numeric } from "./ui";
 
 const tabs = ["概览", "请求头", "响应头", "请求体", "响应体", "AI 流式"] as const;
 type Tab = typeof tabs[number];
@@ -95,25 +95,25 @@ export function FlowDetail(props: { api?: Client; flow?: Detail; selected?: numb
         if (!flow.is_sse) return <Text class={caption}>这条响应没有 SSE 事件</Text>;
         const answer = frames.map(event => delta(event.data)).join("");
         return <View class="gap-3">
-          <View class={line + " flex-wrap"}><Action label="合并回答" active={!timeline()} onPress={() => timeline.set(false)} /><Action label="逐帧时间轴" active={timeline()} onPress={() => timeline.set(true)} /><Text class={caption}>{frames.length}/{flow.sse_event_count} 帧</Text></View>
-          {timeline() ? frames.map((item, index) => <View class="gap-1 border-b border-border pb-2"><Text class={caption}>#{index + 1}　+{item.offset_ms} ms　{item.event}{index > 0 ? "　间隔 " + (item.offset_ms - frames[index - 1].offset_ms) + " ms" : ""}</Text><Text class="font-mono text-xs">{safeWrap(pretty(item.data))}</Text></View>) : <Text class={answer ? "text-sm" : caption}>{answer || "未识别到回答文本，可查看逐帧时间轴"}</Text>}
+          <View class={line + " flex-wrap"}><Segments><Action label="合并回答" segment active={!timeline()} onPress={() => timeline.set(false)} /><Action label="逐帧时间轴" segment active={timeline()} onPress={() => timeline.set(true)} /></Segments><Text class={numeric + " text-muted-foreground"}>{frames.length}/{flow.sse_event_count} 帧</Text></View>
+          {timeline() ? frames.map((item, index) => <View class="gap-1 border-b border-border pb-2"><Text class={numeric + " text-muted-foreground"}>#{index + 1}　+{item.offset_ms} ms　{item.event}{index > 0 ? "　间隔 " + (item.offset_ms - frames[index - 1].offset_ms) + " ms" : ""}</Text><Text class="font-mono text-xs">{safeWrap(pretty(item.data))}</Text></View>) : <Text class={answer ? "text-sm" : caption}>{answer || "未识别到回答文本，可查看逐帧时间轴"}</Text>}
         </View>;
       }
       default: return <View class="gap-3">
         <Text class="text-sm font-semibold">{flow.method} {flow.scheme}://{flow.host}{flow.path}</Text>
         <Text class={caption}>{flow.protocol}{flow.upstream_protocol ? " → " + flow.upstream_protocol : ""}</Text>
         <View class="flex-row gap-3 flex-wrap">
-          {[["收到响应头", flow.headers_ms], ["响应体传输", Math.max(0, flow.duration_ms - flow.headers_ms)], ["总耗时", flow.duration_ms]].map(([label, value]) => <View class="rounded-md bg-muted p-2 gap-1"><Text class={caption}>{label}</Text><Text class="font-mono text-sm">{value} ms</Text></View>)}
+          {[["收到响应头", flow.headers_ms], ["响应体传输", Math.max(0, flow.duration_ms - flow.headers_ms)], ["总耗时", flow.duration_ms]].map(([label, value]) => <View class="rounded-lg bg-tap-well border border-border p-2 gap-1"><Text class={caption}>{label}</Text><Text class="font-mono text-sm">{value} ms</Text></View>)}
         </View>
-        <Text class={caption}>请求 {bytes(flow.req_size)}　响应 {bytes(flow.res_size)}　{new Date(flow.created_at).toLocaleTimeString()}</Text>
+        <Text class={caption}>请求 <Text class={numeric}>{bytes(flow.req_size)}</Text>　响应 <Text class={numeric}>{bytes(flow.res_size)}</Text>　<Text class={numeric}>{new Date(flow.created_at).toLocaleTimeString()}</Text></Text>
         {Boolean(flow.error) && <Text class="text-tap-danger">{flow.error}</Text>}
         {Boolean(flow.matched_rules?.length) && <View class="gap-1"><Text class="font-semibold">命中的规则</Text>{flow.matched_rules?.map(hit => <Text class={caption}>{hit.group}　{hit.action}{hit.line ? "（第 " + hit.line + " 行）" : ""}</Text>)}</View>}
       </View>;
     }
   }
   return <View class="flex-1">
-    {props.flow && <View class={line + " justify-between px-3 py-2 border-b border-border"}><Text class="font-semibold">请求详情　{props.flow.status || "—"}</Text><Action label="编辑并重发" onPress={() => props.onReplay(props.flow!)} /></View>}
-    <Scroll horizontal class="max-h-[47px] border-b border-border"><View class={line + " px-2 py-1"}>{tabs.map(item => <Action label={item} active={item === tab()} onPress={() => { offset.set(0); tab.set(item); }} />)}</View></Scroll>
+    {props.flow && <View class={line + " justify-between px-3 py-2 border-b border-border"}><View class={line}><Text class="text-sm font-semibold">请求详情</Text><Text class={numeric + " rounded-md bg-muted px-1.5 py-1 " + (props.flow.status >= 400 ? "text-tap-danger" : "text-muted-foreground")}>{props.flow.status || "—"}</Text></View><Action label="编辑并重发" icon="redo" quiet iconOnly onPress={() => props.onReplay(props.flow!)} /></View>}
+    <Scroll horizontal class="max-h-[47px] border-b border-border"><View class="px-2 py-1"><Segments>{tabs.map(item => <Action label={item} segment active={item === tab()} onPress={() => { offset.set(0); tab.set(item); }} />)}</Segments></View></Scroll>
     <Scroll class="flex-1"><View class="p-3" selectable>{props.flow ? content(props.flow) : <Text class={caption}>{props.selected ? "正在读取请求" : "选择一条请求查看详情"}</Text>}</View></Scroll>
   </View>;
 }
