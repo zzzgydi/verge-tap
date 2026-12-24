@@ -319,16 +319,20 @@ function App() {
     isReplay.set(false);
     compose.set({ method: "GET", url: "", headers: {}, body: "" });
   }
+  const signalPulse = signal(0);
+  effect(() => {
+    if (status()) signalPulse.update(count => count + 1);
+  });
   const toasts = notifications(message, dismissMessage);
-  return <Notifications.Provider value={toasts}><View class="flex-1 bg-tap-frame text-foreground">
-    <TitleBar testID="window-drag" class="h-[38px] shrink-0" />
-    <View class="flex-1 min-h-0 flex-row pb-2 pr-2">
-      <View class="w-[184px] shrink-0 px-3 pb-1 pt-1 gap-1">
+  return <Notifications.Provider value={toasts}><View class="flex-1 flex-row bg-tap-frame text-foreground">
+    <View class="w-[184px] shrink-0">
+      <TitleBar testID="window-drag" class="h-[38px] shrink-0" />
+      <View class="flex-1 min-h-0 px-3 pb-2 pt-1 gap-1">
         {pageNames.map(item => <Action label={item} icon={pages[item]} nav quiet active={item === page()} onPress={() => page.set(item)} />)}
-        <View class="flex-1" />
-        <View class="rounded-xl bg-muted/65 p-1.5 gap-1" testID="proxy-card">
+        <View class="flex-1" desktop={{ windowDrag: true }} />
+        <View class="rounded-xl bg-muted/65 p-1.5 gap-1" testID="proxy-card" onMouseEnter={() => signalPulse.update(count => count + 1)}>
           <View class="self-start flex-row items-center gap-1.5 rounded-full px-2 py-1 bg-tap-raised/65">
-            <Icon name="signal-high" tone={captureTone()} /><Text class={"text-xs font-medium text-" + captureTone()}>{captureLabel()}</Text>
+            <Icon name="signal-high" tone={captureTone()} trigger={signalPulse()} /><Text class={"text-xs font-medium text-" + captureTone()}>{captureLabel()}</Text>
           </View>
           <View class="flex-row items-center gap-0.5 pl-1.5">
             <Text class="font-mono text-[11px] flex-1 text-foreground truncate">{address() ?? "等待代理启动"}</Text>
@@ -336,7 +340,10 @@ function App() {
           </View>
         </View>
       </View>
-      <View testID="workspace" class="flex-1 min-w-0 rounded-xl border border-border bg-background shadow-sm overflow-hidden">
+    </View>
+    <View class="flex-1 min-w-0 pr-2 pb-2">
+      <View testID="window-top-drag" desktop={{ windowDrag: true }} class="h-2 shrink-0" />
+      <View testID="workspace" class="flex-1 min-w-0 min-h-0 rounded-xl border border-border bg-background shadow-sm overflow-hidden">
         {page() === "流量" ? <View class="flex-1 min-h-0">
           <PageHead title="流量">
             {pending().length > 0 && <Action label={"待处理断点 " + pending().length} icon="locate-fixed" warning testID="open-breakpoints" onPress={() => interceptOpen.set(true)} />}
