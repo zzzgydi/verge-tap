@@ -27,6 +27,7 @@ type Runtime struct {
 	Upstream     string `json:"upstream"`
 	UpstreamKind string `json:"upstream_kind"`
 	VergeState   string `json:"verge_state"`
+	LANAddr      string `json:"lan_addr,omitempty"`
 	StartedAt    string `json:"started_at"`
 }
 
@@ -36,6 +37,7 @@ type Config struct {
 	Upstream           string
 	Bypass             []string
 	VergeRuntime       string
+	LANHost            string
 }
 
 func ConfigDir() (string, error) {
@@ -195,31 +197,29 @@ func Run(ctx context.Context, cfg Config) (runErr error) {
 	}
 	defer apiListener.Close()
 	addresses := []string{proxyListener.Addr().String(), apiListener.Addr().String()}
+	var lan net.Listener
+	var lanAddr string
+	if cfg.LANHost != "" {
+		ip := net.ParseIP(cfg.LANHost)
+		if ip == nil || ip.To4() == nil || !ip.IsPrivate() {
+			return errors.New("LAN host must be a private IPv4 address assigned to this machine")
+		}
+		_, port, _ := net.SplitHostPort(addresses[0])
+		lan, err = net.Listen("tcp4", net.JoinHostPort(ip.String(), port))
+		if err != nil {
+			return err
+		}
+		defer lan.Close()
+		lanAddr = lan.Addr().String()
+		addresses = append(addresses, lanAddr)
+	}
 	configRoot, err := os.UserConfigDir()
 	if err != nil {
 		return err
 	}
-	vergeURL, vergeState := discoverVerge(ctx, configRoot, cfg.VergeRuntime, addresses...)
-	raw, kind := cfg.Upstream, "explicit"
-	switch raw {
-	case "auto":
-		raw, kind = vergeURL, "verge"
-		if raw == "" {
-			kind = "direct"
-		}
-	case "direct":
-		raw, kind = "", "direct"
-	}
-	var upstream *url.URL
-	var display string
-	if raw != "" {
-		lookup, cancel := context.WithTimeout(ctx, 5*time.Second)
-		upstream, err = parseUpstream(lookup, raw, addresses...)
-		cancel()
-		if err != nil {
-			return err
-		}
-		display = upstream.Scheme + "://" + upstream.Host
+	control, err := openControls(ctx, dir, configRoot, cfg, addresses)
+	if err != nil {
+		return err
 	}
 	ca, err := OpenCA(dir)
 	if err != nil {
@@ -230,33 +230,52 @@ func Run(ctx context.Context, cfg Config) (runErr error) {
 		return err
 	}
 	defer func() { runErr = errors.Join(runErr, store.Close()) }()
-	uiToken, mcpToken := token(), token()
-	runtime := Runtime{os.Getpid(), addresses[0], addresses[1], ca.Path, display, kind, vergeState, time.Now().UTC().Format(time.RFC3339Nano)}
+	runtime := control.runtime(Runtime{PID: os.Getpid(), ProxyAddr: addresses[0], APIAddr: addresses[1], CACertPath: ca.Path, LANAddr: lanAddr, StartedAt: time.Now().UTC().Format(time.RFC3339Nano)})
 	runtimePath := filepath.Join(dir, "runtime.json")
-	tokensPath := filepath.Join(dir, "tokens.json")
-	if err := writeJSONFile(tokensPath, map[string]string{"ui": uiToken, "mcp": mcpToken}); err != nil {
-		return err
-	}
-	defer os.Remove(tokensPath)
 	if err := writeJSONFile(runtimePath, runtime); err != nil {
 		return err
 	}
 	defer os.Remove(runtimePath)
-	proxy := NewProxy(ca, store, upstream, cfg.Bypass, nil)
+	proxy := NewProxy(ca, store, nil, nil, nil)
+	proxy.control = control
+	store.diskLimit.Store(control.settings.Load().StorageMB << 20)
+	api := NewAPI(store, runtime, "", "")
+	api.control, api.proxy = control, proxy
+	api.registerControls()
 	lifetime, cancel := context.WithCancel(context.Background())
 	base := func(net.Listener) context.Context { return lifetime }
 	proxyServer := &http.Server{Handler: proxy, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 64 << 10, BaseContext: base}
-	apiServer := &http.Server{Handler: NewAPI(store, runtime, uiToken, mcpToken), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10, BaseContext: base}
-	failure := make(chan error, 2)
+	apiServer := &http.Server{Handler: api, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10, BaseContext: base}
+	failure := make(chan error, 3)
 	go func() { failure <- proxyServer.Serve(proxyListener) }()
 	go func() { failure <- apiServer.Serve(apiListener) }()
-	log.Printf("proxy http://%s | API http://%s | CA %s | upstream %s %s", runtime.ProxyAddr, runtime.APIAddr, runtime.CACertPath, kind, display)
+	var lanServer *http.Server
+	if lan != nil {
+		lanHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			host, _, _ := net.SplitHostPort(r.RemoteAddr)
+			if ip := net.ParseIP(host); ip == nil || !ip.IsPrivate() {
+				http.Error(w, "LAN client required", 403)
+				return
+			}
+			if r.Method == http.MethodGet && !r.URL.IsAbs() && r.Host == lanAddr && r.URL.Path == "/ca-cert.pem" {
+				api.certificatePEM(w, r)
+				return
+			}
+			proxy.ServeHTTP(w, r)
+		})
+		lanServer = &http.Server{Handler: lanHandler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 64 << 10, BaseContext: base}
+		go func() { failure <- lanServer.Serve(lan) }()
+	}
+	log.Printf("proxy http://%s | API http://%s | CA %s | upstream %s %s", runtime.ProxyAddr, runtime.APIAddr, runtime.CACertPath, runtime.UpstreamKind, runtime.Upstream)
 	select {
 	case <-ctx.Done():
 	case runErr = <-failure:
 	}
 	cancel()
 	_ = proxyServer.Close()
+	if lanServer != nil {
+		_ = lanServer.Close()
+	}
 	proxy.Close()
 	shutdown, stop := context.WithTimeout(context.Background(), 6*time.Second)
 	defer stop()

@@ -21,6 +21,7 @@ import (
 
 type Proxy struct {
 	ca          *CA
+	control     *controls
 	store       *Store
 	transport   *http.Transport
 	upgrades    *http.Transport
@@ -36,9 +37,7 @@ type Proxy struct {
 func NewProxy(ca *CA, store *Store, upstream *url.URL, bypass []string, roots *x509.CertPool) *Proxy {
 	p := &Proxy{ca: ca, store: store, upstream: upstream, bypass: bypass, connections: make(map[net.Conn]struct{}), dialer: net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}}
 	p.transport = &http.Transport{DialContext: p.dialer.DialContext, ForceAttemptHTTP2: true, DisableCompression: true, MaxIdleConns: 128, MaxIdleConnsPerHost: 16, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ExpectContinueTimeout: time.Second, ResponseHeaderTimeout: 60 * time.Second, TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}
-	if upstream != nil {
-		p.transport.Proxy = http.ProxyURL(upstream)
-	}
+	p.transport.Proxy = p.proxyFor
 	p.upgrades = p.transport.Clone()
 	p.upgrades.ForceAttemptHTTP2 = false
 	p.upgrades.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
@@ -88,7 +87,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "use an explicit HTTP proxy request", 400)
 		return
 	}
-	p.forward(w, r, r.URL.Host, "http")
+	p.forward(w, r, r.URL.Host, "http", nil)
 }
 
 func hostOnly(host string) string {
@@ -99,7 +98,11 @@ func hostOnly(host string) string {
 }
 
 func (p *Proxy) isBypass(host string) bool {
-	for _, pattern := range p.bypass {
+	patterns := p.bypass
+	if p.control != nil {
+		patterns = p.control.settings.Load().BypassHosts
+	}
+	for _, pattern := range patterns {
 		pattern = strings.TrimRight(strings.ToLower(strings.TrimSpace(pattern)), ".")
 		if pattern == host || (strings.HasPrefix(pattern, "*.") && strings.HasSuffix(host, pattern[1:])) {
 			return true
@@ -133,6 +136,12 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 	if host == "" {
 		http.Error(w, "missing CONNECT host", 400)
 		return
+	}
+	if p.control != nil {
+		if err := isOwnListener(r.Context(), &url.URL{Scheme: "https", Host: target}, p.control.addresses); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
 	}
 	bypass := p.isBypass(host)
 	var remote net.Conn
@@ -190,7 +199,7 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "request does not match CONNECT authority", http.StatusMisdirectedRequest)
 			return
 		}
-		p.forward(w, inner, target, "https")
+		p.forward(w, inner, target, "https", nil)
 	})
 	if state.NegotiatedProtocol == "h2" {
 		(&http2.Server{IdleTimeout: 90 * time.Second}).ServeConn(tlsConn, &http2.ServeConnOpts{Context: r.Context(), Handler: handler})
@@ -248,10 +257,10 @@ func tunnel(a, b net.Conn) {
 }
 
 func (p *Proxy) openTunnel(ctx context.Context, target string) (net.Conn, error) {
-	if p.upstream == nil {
+	u := p.currentUpstream()
+	if u == nil {
 		return p.dialer.DialContext(ctx, "tcp", target)
 	}
-	u := p.upstream
 	conn, err := p.dialer.DialContext(ctx, "tcp", u.Host)
 	if err != nil {
 		return nil, err
@@ -342,22 +351,45 @@ func (c *requestCapture) detach() http.Header {
 	return c.trailers
 }
 
-func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme string) {
+func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme string, result chan captureResult) {
 	out := r.Clone(r.Context())
 	out.URL.Scheme, out.URL.Host = scheme, target
 	out.RequestURI = ""
-	c := p.store.Begin(Flow{Summary: Summary{Method: r.Method, Scheme: scheme, Host: r.Host, Path: r.URL.RequestURI(), Protocol: r.Proto}, RequestHeaders: r.Header.Clone()})
+	started := time.Now()
+	var plan appliedRules
+	capturing := true
+	if p.control != nil {
+		state := p.control.settings.Load()
+		bypassed := p.isBypass(hostOnly(out.URL.Host))
+		capturing = !state.Paused && (!bypassed || result != nil)
+		if err := isOwnListener(r.Context(), out.URL, p.control.addresses); err != nil {
+			if result != nil {
+				result <- captureResult{err: err}
+			}
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		if !bypassed {
+			plan = p.makePlan(out.URL)
+		}
+	}
+	original := Flow{Summary: Summary{Method: r.Method, Scheme: scheme, Host: r.Host, Path: r.URL.RequestURI(), Protocol: r.Proto, MatchedRules: plan.hits}}
+	var c *capture
+	if capturing {
+		c = p.store.Begin(original)
+	}
+	if result != nil {
+		if c == nil {
+			result <- captureResult{err: errors.New("capture paused or busy")}
+			return
+		}
+		c.result = result
+	}
 	var flow *Flow
 	if c != nil {
 		flow = &c.flow
 	}
 	var body *requestCapture
-	if r.Body != nil && r.Body != http.NoBody {
-		out.Trailer = r.Trailer.Clone()
-		cleanHeaders(out.Trailer)
-		body = &requestCapture{ReadCloser: r.Body, active: c, store: p.store, source: r.Trailer, dest: out.Trailer}
-		out.Body = body
-	}
 	finish := func() {
 		if body != nil {
 			trailers := body.detach()
@@ -369,6 +401,19 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme s
 		c = nil
 	}
 	defer finish()
+	if err := p.applyRequest(out, plan, flow, http.NewResponseController(w).SetReadDeadline); err != nil {
+		forwardError(w, flow, err)
+		return
+	}
+	if flow != nil {
+		flow.RequestHeaders = out.Header.Clone()
+	}
+	if out.Body != nil && out.Body != http.NoBody {
+		out.Trailer = out.Trailer.Clone()
+		cleanHeaders(out.Trailer)
+		body = &requestCapture{ReadCloser: out.Body, active: c, store: p.store, source: r.Trailer, dest: out.Trailer}
+		out.Body = body
+	}
 	upgrade := strings.EqualFold(r.Header.Get("Upgrade"), "websocket") && hasToken(r.Header.Values("Connection"), "upgrade")
 	teTrailers := hasToken(r.Header.Values("TE"), "trailers")
 	cleanHeaders(out.Header)
@@ -381,22 +426,30 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme s
 		out.Header.Set("Upgrade", "websocket")
 		transport = p.upgrades
 	}
-	res, err := transport.RoundTrip(out)
+	var res *http.Response
+	var err error
+	if plan.file != nil {
+		res, err = p.mockFile(*plan.file)
+	} else {
+		res, err = transport.RoundTrip(out)
+	}
 	if err != nil {
-		if flow != nil {
-			flow.Status = 502
-			flow.Error = err.Error()
-		}
-		http.Error(w, "upstream request failed: "+err.Error(), 502)
+		forwardError(w, flow, err)
 		return
 	}
-	defer res.Body.Close()
+	defer func() { res.Body.Close() }()
+	if !upgrade || res.StatusCode != http.StatusSwitchingProtocols {
+		if err := p.applyResponse(out, res, plan); err != nil {
+			forwardError(w, flow, err)
+			return
+		}
+	}
 	isSSE := strings.EqualFold(strings.TrimSpace(strings.SplitN(res.Header.Get("Content-Type"), ";", 2)[0]), "text/event-stream")
 	if flow != nil {
 		flow.Status = res.StatusCode
 		flow.UpstreamProtocol = res.Proto
 		flow.ContentType = res.Header.Get("Content-Type")
-		flow.HeadersMS = time.Since(c.start).Milliseconds()
+		flow.HeadersMS = time.Since(started).Milliseconds()
 		flow.IsSSE = isSSE
 		flow.ResponseHeaders = res.Header.Clone()
 	}
@@ -405,6 +458,9 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme s
 		return
 	}
 	cleanHeaders(res.Header)
+	if out.Method == http.MethodHead && r.Method != http.MethodHead {
+		res.Header.Del("Content-Length")
+	}
 	for k, values := range res.Header {
 		w.Header()[k] = values
 	}
@@ -412,6 +468,9 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme s
 		w.Header().Add("Trailer", k)
 	}
 	w.WriteHeader(res.StatusCode)
+	if r.Method == http.MethodHead || out.Method == http.MethodHead || res.StatusCode == http.StatusNoContent || res.StatusCode == http.StatusNotModified {
+		return
+	}
 	controller := http.NewResponseController(w)
 	if isSSE {
 		_ = controller.Flush()
@@ -443,6 +502,9 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme s
 			if !errors.Is(readErr, io.EOF) {
 				if flow != nil {
 					flow.Error = readErr.Error()
+				}
+				if result != nil {
+					return
 				}
 				panic(http.ErrAbortHandler)
 			}

@@ -31,21 +31,22 @@ const (
 )
 
 type Summary struct {
-	ID          int64  `json:"id"`
-	Seq         int64  `json:"commit_seq"`
-	Method      string `json:"method"`
-	Scheme      string `json:"scheme"`
-	Host        string `json:"host"`
-	Path        string `json:"path"`
-	Status      int    `json:"status"`
-	Protocol    string `json:"protocol"`
-	ContentType string `json:"content_type"`
-	ReqSize     int64  `json:"req_size"`
-	ResSize     int64  `json:"res_size"`
-	Duration    int64  `json:"duration_ms"`
-	IsSSE       bool   `json:"is_sse"`
-	SSECount    int64  `json:"sse_event_count"`
-	Created     string `json:"created_at"`
+	ID           int64     `json:"id"`
+	Seq          int64     `json:"commit_seq"`
+	Method       string    `json:"method"`
+	Scheme       string    `json:"scheme"`
+	Host         string    `json:"host"`
+	Path         string    `json:"path"`
+	Status       int       `json:"status"`
+	Protocol     string    `json:"protocol"`
+	ContentType  string    `json:"content_type"`
+	ReqSize      int64     `json:"req_size"`
+	ResSize      int64     `json:"res_size"`
+	Duration     int64     `json:"duration_ms"`
+	IsSSE        bool      `json:"is_sse"`
+	SSECount     int64     `json:"sse_event_count"`
+	MatchedRules []RuleHit `json:"matched_rules,omitempty"`
+	Created      string    `json:"created_at"`
 }
 
 type SSEEvent struct {
@@ -75,6 +76,7 @@ type Flow struct {
 }
 
 type capture struct {
+	result     chan captureResult
 	flow       Flow
 	name       string
 	generation int64
@@ -82,6 +84,11 @@ type capture struct {
 	sides      [2]captureSide
 	written    [2]int64 // Written and read by the store goroutine.
 	failed     [2]bool
+}
+
+type captureResult struct {
+	id  int64
+	err error
 }
 
 type captureSide struct {
@@ -113,6 +120,7 @@ type Store struct {
 	active     chan struct{}
 	stop       chan struct{}
 	done       chan struct{}
+	diskLimit  atomic.Int64
 	generation atomic.Int64
 	dropped    atomic.Int64
 	errors     atomic.Int64
@@ -155,6 +163,7 @@ func OpenStore(dir string) (*Store, error) {
 	}
 	s := &Store{db: db, dir: bodyDir, queue: make(chan writeEvent, flowSlots+chunkSlots), clear: make(chan clearRequest), chunks: make(chan struct{}, chunkSlots), active: make(chan struct{}, flowSlots), stop: make(chan struct{}), done: make(chan struct{}), notify: make(chan struct{})}
 	s.metrics.Store(&Metrics{})
+	s.diskLimit.Store(diskLimit)
 	go s.run()
 	return s, nil
 }
@@ -295,16 +304,23 @@ func (s *Store) write(e writeEvent) {
 	stale := c.generation != s.generation.Load()
 	if e.data == nil {
 		defer func() { <-s.active }()
+		var err error
 		if stale {
-			s.discard(c.name)
-			return
+			err = errors.New("capture cleared before completion")
+		} else {
+			err = s.commit(c)
 		}
-		if err := s.commit(c); err != nil {
-			s.logError(err)
+		if err != nil {
+			if !stale {
+				s.logError(err)
+			}
 			s.discard(c.name)
-			return
+		} else {
+			s.signal()
 		}
-		s.signal()
+		if c.result != nil {
+			c.result <- captureResult{c.flow.ID, err}
+		}
 		return
 	}
 	defer func() { <-s.chunks }()
@@ -353,7 +369,7 @@ func (s *Store) commit(c *capture) error {
 		return err
 	}
 	var removed []string
-	for count > flowLimit || size > diskLimit {
+	for count > flowLimit || size > s.diskLimit.Load() {
 		var name string
 		var reclaimed int64
 		if err := tx.QueryRow("DELETE FROM flows WHERE seq=(SELECT min(seq) FROM flows) RETURNING name,body_bytes").Scan(&name, &reclaimed); err != nil {
@@ -427,10 +443,10 @@ func (s *Store) checkpoint() {
 }
 
 type filters struct {
-	Host, Path, Method, Keyword string
-	Status                      int
-	Before                      int64
-	Limit                       int
+	Host, Path, Method, Keyword, Kind string
+	Status                            int
+	Before                            int64
+	Limit                             int
 }
 type page struct {
 	Flows []Summary `json:"flows"`
@@ -441,10 +457,15 @@ type page struct {
 const filterSQL = ` AND (?='' OR instr(lower(host),lower(?))>0)
  AND (?='' OR instr(lower(path),lower(?))>0)
  AND (?='' OR method=?) AND (?=0 OR status=?)
- AND (?='' OR instr(lower(host || path),lower(?))>0)`
+ AND (?='' OR instr(lower(host || path),lower(?))>0 OR CAST(status AS TEXT)=?)
+ AND CASE ? WHEN 'errors' THEN status>=400
+  WHEN 'matched' THEN json_array_length(summary,'$.matched_rules')>0
+  WHEN 'sse' THEN json_extract(summary,'$.is_sse')=1
+  WHEN 'api' THEN (json_extract(summary,'$.content_type') LIKE '%json%' OR json_extract(summary,'$.is_sse')=1 OR path LIKE '/api/%')
+  ELSE 1 END`
 
 func (f filters) args() []any {
-	return []any{f.Host, f.Host, f.Path, f.Path, f.Method, f.Method, f.Status, f.Status, f.Keyword, f.Keyword}
+	return []any{f.Host, f.Host, f.Path, f.Path, f.Method, f.Method, f.Status, f.Status, f.Keyword, f.Keyword, f.Keyword, f.Kind}
 }
 
 func (s *Store) list(ctx context.Context, f filters) (page, error) {

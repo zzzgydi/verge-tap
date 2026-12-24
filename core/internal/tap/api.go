@@ -15,6 +15,8 @@ import (
 )
 
 type API struct {
+	control           *controls
+	proxy             *Proxy
 	store             *Store
 	runtime           Runtime
 	uiToken, mcpToken string
@@ -52,7 +54,16 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expected := a.uiToken
-	if r.URL.Path == "/mcp" {
+	if a.control != nil {
+		creds := a.control.tokens.Load()
+		expected = creds.UI
+		if r.URL.Path == "/mcp" {
+			expected = creds.MCP
+			if !a.control.settings.Load().MCPEnabled {
+				expected = ""
+			}
+		}
+	} else if r.URL.Path == "/mcp" {
 		expected = a.mcpToken
 	}
 	supplied := r.Header.Get("X-Tap-Token")
@@ -77,15 +88,22 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "storage unavailable", 500)
 		return
 	}
+	runtime := a.runtime
+	paused := false
+	if a.control != nil {
+		runtime = a.control.runtime(runtime)
+		paused = a.control.settings.Load().Paused
+	}
 	writeJSON(w, struct {
 		Runtime
+		Paused     bool     `json:"paused"`
 		Running    bool     `json:"running"`
 		Count      int64    `json:"capture_count"`
 		Seq        int64    `json:"commit_seq"`
 		Dropped    int64    `json:"dropped_flows"`
 		Errors     int64    `json:"storage_errors"`
 		Checkpoint *Metrics `json:"checkpoint"`
-	}{a.runtime, true, count, seq, a.store.dropped.Load(), a.store.errors.Load(), a.store.metrics.Load()})
+	}{runtime, paused, true, count, seq, a.store.dropped.Load(), a.store.errors.Load(), a.store.metrics.Load()})
 }
 
 func queryInt(r *http.Request, key string, fallback, minValue, maxValue int64) (int64, error) {
@@ -102,7 +120,7 @@ func queryInt(r *http.Request, key string, fallback, minValue, maxValue int64) (
 
 func queryFilters(r *http.Request) (filters, error) {
 	q := r.URL.Query()
-	f := filters{Host: q.Get("host"), Path: q.Get("path"), Method: strings.ToUpper(q.Get("method")), Keyword: q.Get("keyword")}
+	f := filters{Host: q.Get("host"), Path: q.Get("path"), Method: strings.ToUpper(q.Get("method")), Keyword: q.Get("keyword"), Kind: q.Get("kind")}
 	var err error
 	status, err := queryInt(r, "status", 0, 100, 599)
 	if err != nil {
@@ -252,38 +270,56 @@ func (a *API) events(w http.ResponseWriter, r *http.Request) {
 	if write(func() error { _, err := io.WriteString(w, ": connected\n\n"); return err }) != nil {
 		return
 	}
+	revision := ^uint64(0)
+	var breakWake <-chan struct{}
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
-		wake := a.store.wake()
-		flows, high, reset, err := a.store.updates(r.Context(), after, f)
-		if err != nil {
-			return
+		var wake <-chan struct{}
+		if f.Kind != "breakpoints" {
+			wake = a.store.wake()
 		}
-		if reset {
-			_ = write(func() error { return event(w, "reset", high, map[string]int64{"commit_seq": high}) })
-			return
+		if a.control != nil {
+			list, current, changed := a.control.breaks.snapshot()
+			breakWake = changed
+			if current != revision {
+				revision = current
+				if write(func() error { return event(w, "breakpoints", after, map[string]int{"pending_count": len(list)}) }) != nil {
+					return
+				}
+			}
 		}
-		if high > after {
-			if write(func() error {
-				for _, f := range flows {
-					if err := event(w, "flow", f.Seq, f); err != nil {
-						return err
-					}
-				}
-				if len(flows) == 0 || flows[len(flows)-1].Seq < high {
-					return event(w, "cursor", high, map[string]int64{"commit_seq": high})
-				}
-				return nil
-			}) != nil {
+		if f.Kind != "breakpoints" {
+			flows, high, reset, err := a.store.updates(r.Context(), after, f)
+			if err != nil {
 				return
 			}
-			after = high
+			if reset {
+				_ = write(func() error { return event(w, "reset", high, map[string]int64{"commit_seq": high}) })
+				return
+			}
+			if high > after {
+				if write(func() error {
+					for _, f := range flows {
+						if err := event(w, "flow", f.Seq, f); err != nil {
+							return err
+						}
+					}
+					if len(flows) == 0 || flows[len(flows)-1].Seq < high {
+						return event(w, "cursor", high, map[string]int64{"commit_seq": high})
+					}
+					return nil
+				}) != nil {
+					return
+				}
+				after = high
+			}
 		}
 		select {
 		case <-r.Context().Done():
 			return
 		case <-wake:
+		case <-breakWake:
 		case <-ticker.C:
 			if write(func() error { _, err := io.WriteString(w, ": heartbeat\n\n"); return err }) != nil {
 				return

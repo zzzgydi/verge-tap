@@ -152,7 +152,11 @@ func (a *API) mcp(w http.ResponseWriter, r *http.Request) {
 				rpcError(w, req.ID, -32603, "storage unavailable")
 				return
 			}
-			value = map[string]any{"running": true, "capture_count": count, "commit_seq": seq, "upstream_kind": a.runtime.UpstreamKind}
+			kind := a.runtime.UpstreamKind
+			if a.control != nil {
+				kind = a.control.settings.Load().kind
+			}
+			value = map[string]any{"running": true, "capture_count": count, "commit_seq": seq, "upstream_kind": kind}
 		case "tap_get_flow":
 			if args.ID < 1 {
 				rpcError(w, req.ID, -32602, "invalid flow ID")
