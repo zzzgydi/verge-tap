@@ -1,0 +1,55 @@
+{
+  "name": "Verge Tap",
+  "id": "com.vergetap.desktop",
+  "version": "0.1.0",
+  "build": 1,
+  "window": {
+    "title": "Verge Tap"
+  },
+  "capabilities": {
+    "network": {
+      "http": [
+        {
+          "host": "127.0.0.1",
+          "scheme": "http",
+          "methods": [
+            "GET"
+          ],
+          "pathPrefix": "/api/"
+        },
+        {
+          "host": "127.0.0.1",
+          "scheme": "http",
+          "methods": [
+            "POST"
+          ],
+          "paths": [
+            "/api/flows/clear"
+          ]
+        }
+      ]
+    },
+    "clipboard": true,
+    "homeDir": true,
+    "process": {
+      "env": [
+        "VERGE_TAP_API",
+        "VERGE_TAP_TOKEN",
+        "XDG_CONFIG_HOME"
+      ]
+    },
+    "fs": {
+      "read": [
+        "${homeDir}/Library/Application Support/verge-tap",
+        "${homeDir}/.config/verge-tap",
+        "${homeDir}/AppData/Roaming/verge-tap"
+      ]
+    },
+    "windows": {
+      "kinds": [
+        "normal"
+      ],
+      "max": 1
+    }
+  }
+}
