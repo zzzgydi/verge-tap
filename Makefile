@@ -2,7 +2,9 @@ GO ?= go
 NSH ?= nsh
 TAP_FLAGS ?=
 
-.PHONY: build test check app package dev
+export GO NSH VERSION SIGN_IDENTITY SKIP_TESTS
+
+.PHONY: build test check app package release dev
 build:
 	cd core && CGO_ENABLED=0 $(GO) build -o ../bin/verge-tapd ./cmd/verge-tapd
 
@@ -17,6 +19,9 @@ app:
 
 package:
 	cd app && "$(NSH)" package --target macos --sign -
+
+release:
+	./scripts/release.sh
 
 dev: build
 	@set -eu; \

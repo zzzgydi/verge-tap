@@ -31,6 +31,7 @@ curl --proxy http://127.0.0.1:8787 http://example.com/
 
 | 选项 | 用法 |
 | --- | --- |
+| `--version` | 显示守护进程版本。 |
 | `--proxy-port 8787` | 指定代理端口。使用 `0` 自动分配。 |
 | `--api-port 0` | 指定控制端口。默认自动分配。 |
 | `--upstream auto` | 自动检测 Verge。可改用 `direct` 或指定 `http://` / `https://` 上游。 |
@@ -38,6 +39,23 @@ curl --proxy http://127.0.0.1:8787 http://example.com/
 | `--bypass-file hosts.txt` | 每行一个直通域名，可用 `#` 添加注释。 |
 | `--dir PATH` | 指定配置与抓包目录。自定义目录可用 `VERGE_TAP_API`（地址）和 `VERGE_TAP_TOKEN`（`tokens.json` 的 `ui` 字段）让桌面端连接。 |
 
-验证命令为 `make test` 和 `make check`。在 macOS 上可运行 `make package` 生成本地试用包，产物在 `app/.nsh/out/`。如果 NSH 未加入 `PATH`，可以通过 `make dev NSH=/path/to/nsh` 指定它。
+验证命令为 `make test` 和 `make check`。如果 NSH 未加入 `PATH`，可以通过 `make dev NSH=/path/to/nsh` 指定它。
+
+## macOS 发布
+
+在 macOS 上使用 Go、NSH 0.11 和 Xcode Command Line Tools 执行以下命令。发布前会运行 Go race 测试、`go vet` 和 `nsh check`。
+
+~~~sh
+make release
+make release VERSION=0.2.0 SIGN_IDENTITY="Developer ID Application: Example (TEAMID)"
+shasum -a 256 -c dist/SHA256SUMS.txt
+~~~
+
+- `VERSION` 默认读取 `app/nsh.json` 中的版本。预发布后缀用于归档文件名和 `verge-tapd --version`，macOS App 的显示版本使用数字部分。
+- `SIGN_IDENTITY` 默认以 `-` 进行 ad hoc 签名，适合本机使用。向其他用户分发时，使用 Developer ID 签名，并另行对 App 或 DMG 公证。
+- `SKIP_TESTS=1` 可在本机调试打包时跳过前置校验。
+- 将 1024×1024 PNG 放在 `app/assets/icon.png` 即可替换 App 图标。缺少该文件时使用系统默认图标。
+
+`dist/` 包含可直接双击的 `Verge Tap.app`、带有 `Applications` 快捷方式的压缩 DMG、独立的 `verge-tapd` CLI 归档和 `SHA256SUMS.txt`。App 会复用已有的守护进程，或在启动时拉起内置版本并在退出时停止它。依然可以用 `make package` 在 `app/.nsh/out/` 生成供外部守护进程使用的试用包。
 
 [架构与 API](docs/architecture.md)　[Verge 运行状态协议](docs/runtime.md)　[MIT 许可证](LICENSE)
