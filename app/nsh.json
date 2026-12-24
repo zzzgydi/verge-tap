@@ -13,24 +13,18 @@
           "host": "127.0.0.1",
           "scheme": "http",
           "methods": [
-            "GET"
+            "GET",
+            "POST",
+            "PATCH",
+            "PUT"
           ],
           "pathPrefix": "/api/"
-        },
-        {
-          "host": "127.0.0.1",
-          "scheme": "http",
-          "methods": [
-            "POST"
-          ],
-          "paths": [
-            "/api/flows/clear"
-          ]
         }
       ]
     },
     "clipboard": true,
     "homeDir": true,
+    "picker": true,
     "process": {
       "env": [
         "VERGE_TAP_API",
@@ -50,6 +44,42 @@
         "normal"
       ],
       "max": 1
+    }
+  },
+  "theme": {
+    "cssVars": {
+      "light": {
+        "background": "#fdfeff",
+        "foreground": "#131622",
+        "muted": "#eef0f7",
+        "muted-foreground": "#555b70",
+        "border": "#e1e5f0",
+        "input": "#d4dae8",
+        "accent": "#efe9fd",
+        "accent-foreground": "#6d28d9",
+        "primary": "#6d28d9",
+        "primary-foreground": "#ffffff",
+        "tap-frame": "#f3f5fb",
+        "tap-raised": "#ffffff",
+        "tap-green": "#0f6e3c",
+        "tap-danger": "#be123c"
+      },
+      "dark": {
+        "background": "#11131a",
+        "foreground": "#f3f5fa",
+        "muted": "#181b26",
+        "muted-foreground": "#aeb3ca",
+        "border": "#262b3b",
+        "input": "#3b4158",
+        "accent": "#251e3a",
+        "accent-foreground": "#dec2ff",
+        "primary": "#c490ff",
+        "primary-foreground": "#160a26",
+        "tap-frame": "#0b0d13",
+        "tap-raised": "#202433",
+        "tap-green": "#4ade80",
+        "tap-danger": "#fd7c90"
+      }
     }
   }
 }

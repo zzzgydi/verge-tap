@@ -18,8 +18,9 @@ export type Flow = {
   is_sse: boolean;
   sse_event_count: number;
   created_at: string;
+  matched_rules?: { group: string; action: string; line?: number }[];
 };
-type Headers = Record<string, string[]>;
+export type Headers = Record<string, string[]>;
 export type Detail = Flow & {
   request_headers?: Headers;
   response_headers?: Headers;
@@ -28,9 +29,11 @@ export type Detail = Flow & {
   upstream_protocol?: string;
   headers_ms: number;
   error?: string;
+  request_body: { captured_size: number; truncated: boolean };
   sse_events?: { offset_ms: number; event: string; id?: string; data: string }[];
 };
 export type Status = {
+  paused: boolean;
   api_addr: string;
   proxy_addr: string;
   ca_cert_path: string;
@@ -44,6 +47,7 @@ export type Page = { flows: Flow[]; commit_seq: number; next_cursor?: number };
 export type Preview = {
   data: string;
   encoding: string;
+  offset: number;
   next_offset: number;
   has_more: boolean;
   truncated: boolean;
@@ -93,16 +97,23 @@ export class Client {
     }
   }
 
-  async request(path: string, signal?: AbortSignal, method = "GET"): Promise<Response> {
+  async request(path: string, signal?: AbortSignal, method = "GET", data?: unknown): Promise<Response> {
     const response = await fetch("http://" + this.address + path, {
-      method, signal, redirect: "error", headers: { "X-Tap-Token": this.credential },
+      method, signal, redirect: "error",
+      headers: { "X-Tap-Token": this.credential, ...(data === undefined ? {} : { "Content-Type": "application/json" }) },
+      body: data === undefined ? undefined : JSON.stringify(data),
     });
-    if (!response.ok) throw new Error(response.status === 409 ? "请求体只保存了一部分，无法导出 cURL" : "请求失败（" + response.status + "）");
+    if (!response.ok) throw new Error((await response.text()).trim() || "请求失败（" + response.status + "）");
     return response;
   }
 
   async json<T>(path: string, signal?: AbortSignal): Promise<T> {
     return await (await this.request(path, signal)).json() as T;
+  }
+
+  async write<T>(path: string, method: string, data?: unknown): Promise<T> {
+    const response = await this.request(path, undefined, method, data);
+    return (response.status === 204 ? undefined : await response.json()) as T;
   }
 
   async events(after: number, filter: Filter, signal: AbortSignal, onUpdate: (update: Update) => void) {
@@ -124,7 +135,7 @@ export class Client {
           const data = lines.find(line => line.startsWith("data: "))?.slice(6);
           if (kind && data) {
             const update = JSON.parse(data);
-            onUpdate({ kind, seq: update.commit_seq, flow: kind === "flow" ? update : undefined });
+            onUpdate({ kind, seq: update.commit_seq ?? after, flow: kind === "flow" ? update : undefined });
           }
           boundary = pending.indexOf("\n\n");
         }
@@ -135,3 +146,24 @@ export class Client {
     }
   }
 }
+
+export type RuleGroup = { id: string; name: string; enabled: boolean; source: string };
+export type RuleSet = {
+  groups: RuleGroup[];
+  values: Record<string, string>;
+  breakpoints: { id: string; pattern: string; stage: "request" | "response"; enabled: boolean }[];
+};
+export type Draft = { method?: string; url?: string; headers?: Headers; body?: string; status?: number };
+export type Pending = Draft & { id: string; stage: "request" | "response"; body_editable: boolean; deadline: string };
+export type Settings = {
+  upstream_mode: "auto" | "explicit" | "direct";
+  upstream_url: string;
+  bypass_hosts: string[];
+  paused: boolean;
+  mcp_enabled: boolean;
+  mcp_token: string;
+  storage_mb: number;
+  theme: "light" | "dark";
+  runtime: Status;
+};
+export type Certificate = { path: string; proxy_addr: string; lan_addrs: string[] | null; lan_enabled: boolean; lan_addr?: string };

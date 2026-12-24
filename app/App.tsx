@@ -1,296 +1,333 @@
-import { Clipboard, Scroll, Text, View, effect, mount, signal } from "nsh";
-import { Button, DataTable, Dialog, Input, ResizablePanel, ResizablePanelGroup, type DataTableColumn } from "nsh/base";
+import { Clipboard, Text, View, effect, mount, setColorScheme, signal } from "nsh";
+import { DataTable, Dialog, Input, ResizablePanel, ResizablePanelGroup, type DataTableColumn, type DataTableSort } from "nsh/base";
 import { Menu, Window } from "nsh/desktop";
-import { Client, discover, parseFilter, query, type Detail, type Flow, type Page, type Preview, type Status } from "./api";
+import { Client, discover, parseFilter, query, type Detail, type Draft, type Flow, type Page, type Pending, type Preview, type RuleSet, type Settings, type Status } from "./api";
+import { FlowDetail, bytes } from "./FlowDetail";
+import { RequestSheets } from "./RequestSheets";
+import { RulePage } from "./RulePage";
+import { SettingsPage } from "./SettingsPage";
+import { Action, PageHead, caption, field, line } from "./ui";
 
 const columns: DataTableColumn[] = [
-  { key: "id", title: "序号", width: 58, align: "end" },
-  { key: "method", title: "方法", width: 78 },
-  { key: "status", title: "状态", width: 62, align: "end" },
-  { key: "host", title: "域名", width: 158 },
-  { key: "path", title: "路径", width: 240 },
-  { key: "type", title: "类型", width: 100 },
-  { key: "size", title: "响应大小", width: 88, align: "end" },
-  { key: "time", title: "耗时", width: 76, align: "end" },
+  { key: "id", title: "序号", width: 56 },
+  { key: "method", title: "方法", width: 60 },
+  { key: "status", title: "状态", width: 60 },
+  { key: "badge", title: "规则", width: 42, cellClass: "text-accent-foreground" },
+  { key: "host", title: "域名", width: 112 },
+  { key: "path", title: "路径", width: 114, grow: 1 },
+  { key: "duration_ms", title: "耗时", width: 57 },
+  { key: "res_size", title: "大小", width: 57 },
 ];
-const tabs = ["概览", "请求头", "响应头", "请求体", "响应体", "SSE 事件"] as const;
-type Tab = typeof tabs[number];
-const button = "px-3 py-1.5 rounded-md bg-muted hover:bg-accent active:opacity-70 transition duration-150";
-const caption = "text-xs text-muted-foreground";
-
-function bytes(n: number): string {
-  if (n < 1024) return n + " B";
-  if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
-  return (n / 1048576).toFixed(1) + " MB";
-}
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function HeaderRows(props: { headers?: Record<string, string[]>; trailers?: Record<string, string[]> }) {
-  return <View class="gap-3">
-    {Object.entries(props.headers ?? {}).flatMap(([name, values]) => values.map(value =>
-      <View class="gap-1"><Text class={caption}>{name}</Text><Text>{value}</Text></View>))}
-    {Object.entries(props.trailers ?? {}).flatMap(([name, values]) => values.map(value =>
-      <View class="gap-1"><Text class={caption}>{name}（尾部字段）</Text><Text>{value}</Text></View>))}
-    {!Object.keys(props.headers ?? {}).length && !Object.keys(props.trailers ?? {}).length && <Text class={caption}>没有记录到头字段</Text>}
-  </View>;
-}
+columns.forEach(column => { column.sortable = column.key !== "badge"; });
+const filters = [["", "全部"], ["api", "仅接口"], ["sse", "AI 流式"], ["errors", "仅报错"], ["matched", "已命中规则"]] as const;
+const pages = ["流量", "规则", "设置"] as const;
+const flowURL = (flow: Flow) => flow.scheme + "://" + flow.host + flow.path;
 
 function App() {
   const client = signal<Client | undefined>(undefined);
   const status = signal<Status | undefined>(undefined);
-  const connection = signal("正在连接");
+  const settings = signal<Settings | undefined>(undefined);
+  const rules = signal<RuleSet | undefined>(undefined);
+  const page = signal<typeof pages[number]>("流量");
   const error = signal("");
+  const notice = signal("");
   const rows = signal<Flow[]>([]);
   const next = signal<number | undefined>(undefined);
-  const filterText = signal("");
-  const applied = signal("");
+  const search = signal("");
+  const filterKind = signal("");
   const selected = signal<number | undefined>(undefined);
   const detail = signal<Detail | undefined>(undefined);
-  const tab = signal<Tab>("概览");
-  const body = signal<Preview | undefined>(undefined);
-  const bodyBusy = signal(false);
+  const sort = signal<DataTableSort | null>(null);
   const pageBusy = signal(false);
-  const trust = signal(false);
+  const rulesBusy = signal(false);
+  const settingsBusy = signal(false);
   const clear = signal(false);
   const refresh = signal(0);
+  const pending = signal<Pending[]>([]);
+  const interceptOpen = signal(false);
+  const compose = signal<Draft | undefined>(undefined);
+  const isReplay = signal(false);
+  const composeWaiting = signal(false);
   let activeQuery = 0;
-  let bodyVersion = 0;
-  const tableSelection = () => {
-    const id = selected();
-    const row = id === undefined ? -1 : rows().findIndex(flow => flow.id === id);
-    return row < 0 ? null : { row };
+  let pendingVersion = 0;
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function showError(value: unknown) { error.set(value instanceof Error ? value.message : String(value)); }
+  function showNotice(value: string) {
+    if (toastTimer) clearTimeout(toastTimer);
+    notice.set(value);
+    toastTimer = setTimeout(() => notice.set(""), 2500);
+  }
+  async function copy(value: string) {
+    try { if (await Clipboard.writeText(value) === "failed") throw new Error("无法写入剪贴板"); showNotice("已复制"); }
+    catch (e) { showError(e); }
+  }
+  const requireAPI = () => { const api = client(); if (!api) throw new Error("等待 verge-tapd"); return api; };
+  const address = () => status()?.proxy_addr;
+  const capturePaused = () => status()?.paused ?? settings()?.paused ?? false;
+  const currentFilter = () => ({ ...parseFilter(search()), kind: filterKind() });
+  const sorted = () => {
+    const ordering = sort();
+    if (!ordering) return rows();
+    const key = ordering.key as keyof Flow;
+    const sign = ordering.direction === "ascending" ? 1 : -1;
+    return [...rows()].sort((a, b) => {
+      const first = a[key], second = b[key];
+      return sign * (typeof first === "number" && typeof second === "number" ? first - second : String(first).localeCompare(String(second)));
+    });
   };
+  const selection = () => { const row = sorted().findIndex(flow => flow.id === selected()); return row < 0 ? null : { row }; };
 
   effect(() => {
-    let canceled = false;
+    let canceled = false, polling = false;
     let current: Client | undefined;
-    const poll = async () => {
+    async function poll() {
+      if (polling) return;
+      polling = true;
       try {
-        const found = current ?? await discover();
-        const snapshot = await found.json<Status>("/api/status");
+        const api = current ?? await discover();
+        const snapshot = await api.json<Status>("/api/status");
         if (canceled) return;
-        current = found;
-        client.set(found);
+        if (api !== current) { current = api; client.set(api); }
         status.set(snapshot);
-        connection.set("已连接");
       } catch {
         if (canceled) return;
-        current = undefined;
-        client.set(undefined);
+        if (current) { current = undefined; client.set(undefined); }
         status.set(undefined);
-        connection.set("等待 verge-tapd");
-      }
-    };
+      } finally { polling = false; }
+    }
     void poll();
-    const timer = setInterval(() => void poll(), 2000);
-    return () => { canceled = true; clearInterval(timer); };
+    const interval = setInterval(() => void poll(), 2000);
+    return () => { canceled = true; clearInterval(interval); };
   });
-
   effect(() => {
     const api = client();
-    const filter = parseFilter(applied());
+    settings.set(undefined); rules.set(undefined); pending.set([]);
+    if (!api) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void Promise.all([api.json<Settings>("/api/settings", signal), api.json<RuleSet>("/api/rules", signal)]).then(([s, r]) => {
+      if (!signal.aborted) { settings.set(s); rules.set(r); }
+    }).catch(e => { if (!signal.aborted) showError(e); });
+    return () => controller.abort();
+  });
+  effect(() => { const theme = settings()?.theme; if (theme) setColorScheme(theme); });
+  async function readPending(api: Client, signal?: AbortSignal) {
+    const version = ++pendingVersion;
+    const list = await api.json<Pending[]>("/api/breakpoints/pending", signal);
+    if (!signal?.aborted && version === pendingVersion && api === client()) {
+      pending.update(old => list.map(item => old.find(previous => previous.id === item.id) ?? item));
+      if (list.length && composeWaiting()) interceptOpen.set(true);
+    }
+  }
+  effect(() => {
+    const api = client();
+    if (!api) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void (async () => {
+      try { await readPending(api, signal); } catch (e) { if (!signal.aborted) showError(e); }
+      while (!signal.aborted) {
+        try {
+          await api.events(0, { kind: "breakpoints" }, signal, update => {
+            if (!signal.aborted && update.kind === "breakpoints") {
+              void readPending(api, signal).catch(e => { if (!signal.aborted) showError(e); });
+            }
+          });
+        } catch { if (signal.aborted) return; }
+        await new Promise<void>(resolve => setTimeout(resolve, 700));
+      }
+    })();
+    return () => controller.abort();
+  });
+  effect(() => {
+    const api = client(), filter = currentFilter();
     refresh();
     const controller = new AbortController();
-    const signal = controller.signal;
+    const { signal } = controller;
     activeQuery++;
-    rows.set([]);
-    next.set(undefined);
-    pageBusy.set(false);
-    if (!api) return;
-    const follow = async () => {
+    next.set(undefined); pageBusy.set(false);
+    if (!api) { rows.set([]); return; }
+    const timer = setTimeout(() => void follow(), 140);
+    async function follow() {
+      if (!api) return;
       try {
         const snapshot = await api.json<Page>("/api/flows?" + query(filter), signal);
         if (signal.aborted) return;
-        rows.set(snapshot.flows);
-        next.set(snapshot.next_cursor);
-        error.set("");
+        rows.set(snapshot.flows); next.set(snapshot.next_cursor);
+        if (!snapshot.flows.some(flow => flow.id === selected())) selected.set(snapshot.flows[0]?.id);
         let after = snapshot.commit_seq;
         while (!signal.aborted) {
           try {
             await api.events(after, filter, signal, update => {
               if (signal.aborted) return;
-              if (update.kind === "reset") { selected.set(undefined); refresh.update(n => n + 1); controller.abort(); return; }
+              if (update.kind === "breakpoints") return;
+              if (update.kind === "reset") { refresh.update(n => n + 1); controller.abort(); return; }
               after = update.seq;
-              if (update.flow) {
-                const flow = update.flow;
-                rows.update(previous => previous.some(item => item.id === flow.id) ? previous : [flow, ...previous]);
+              const flow = update.flow;
+              if (flow) {
+                rows.update(old => old.some(item => item.id === flow.id) ? old : [flow, ...old]);
+                if (selected() === undefined) selected.set(flow.id);
               }
             });
           } catch { if (signal.aborted) return; }
-          await new Promise<void>(resolve => setTimeout(resolve, 750));
+          await new Promise<void>(resolve => setTimeout(resolve, 700));
         }
-      } catch (e) { if (!signal.aborted) error.set(message(e)); }
-    };
-    void follow();
-    return () => controller.abort();
-  });
-
-  effect(() => {
-    const api = client();
-    const id = selected();
-    const controller = new AbortController();
-    detail.set(undefined);
-    if (api && id) void api.json<Detail>("/api/flows/" + id, controller.signal).then(f => {
-      if (!controller.signal.aborted) detail.set(f);
-    }).catch(e => { if (!controller.signal.aborted) error.set(message(e)); });
-    return () => controller.abort();
-  });
-
-  async function loadBody(api: Client, id: number, side: string, offset: number, version: number) {
-    bodyBusy.set(true);
-    try {
-      const preview = await api.json<Preview>("/api/flows/" + id + "/body?" + query({ side, offset, limit: 32768, decode: "true" }));
-      if (bodyVersion === version) body.set(preview);
-    } catch (e) { if (bodyVersion === version) error.set(message(e)); }
-    finally { if (bodyVersion === version) bodyBusy.set(false); }
-  }
-
-  effect(() => {
-    const api = client();
-    const id = selected();
-    const active = tab();
-    bodyVersion++;
-    body.set(undefined);
-    bodyBusy.set(false);
-    if (api && id && (active === "请求体" || active === "响应体")) {
-      void loadBody(api, id, active === "请求体" ? "request" : "response", 0, bodyVersion);
+      } catch (e) { if (!signal.aborted) showError(e); }
     }
+    return () => { clearTimeout(timer); controller.abort(); };
+  });
+  effect(() => {
+    const api = client(), id = selected();
+    detail.set(undefined);
+    if (!api || !id) return;
+    const controller = new AbortController();
+    void api.json<Detail>("/api/flows/" + id, controller.signal).then(flow => { if (!controller.signal.aborted) detail.set(flow); }).catch(e => { if (!controller.signal.aborted) showError(e); });
+    return () => controller.abort();
   });
 
   async function more() {
-    const api = client();
-    const cursor = next();
+    const api = client(), cursor = next();
     if (!api || !cursor || pageBusy()) return;
-    const generation = activeQuery;
+    const version = activeQuery;
     pageBusy.set(true);
     try {
-      const page = await api.json<Page>("/api/flows?" + query({ ...parseFilter(applied()), cursor }));
-      if (activeQuery !== generation) return;
-      rows.update(previous => [...previous, ...page.flows]);
-      next.set(page.next_cursor);
-    } catch (e) { if (activeQuery === generation) error.set(message(e)); }
-    finally { if (activeQuery === generation) pageBusy.set(false); }
+      const response = await api.json<Page>("/api/flows?" + query({ ...currentFilter(), cursor }));
+      if (version !== activeQuery) return;
+      rows.update(old => [...old, ...response.flows]); next.set(response.next_cursor);
+    } catch (e) { if (version === activeQuery) showError(e); }
+    finally { if (version === activeQuery) pageBusy.set(false); }
   }
-
-  async function copy(text: string) {
-    try { if (await Clipboard.writeText(text) === "failed") error.set("无法写入剪贴板"); }
-    catch (e) { error.set(message(e)); }
+  async function saveRules(data: RuleSet) {
+    if (rulesBusy()) throw new Error("正在保存规则");
+    rulesBusy.set(true);
+    try { rules.set(await requireAPI().write<RuleSet>("/api/rules", "PUT", data)); showNotice("规则已生效"); }
+    finally { rulesBusy.set(false); }
   }
-
+  async function saveSettings(data: Partial<Settings>) {
+    if (settingsBusy()) throw new Error("正在保存设置");
+    settingsBusy.set(true);
+    try {
+      const next = await requireAPI().write<Settings>("/api/settings", "PATCH", data);
+      settings.set(next);
+      status.update(old => old ? { ...old, ...next.runtime, paused: next.paused } : old);
+    } finally { settingsBusy.set(false); }
+  }
+  async function rotate() {
+    settingsBusy.set(true);
+    try { settings.set(await requireAPI().write<Settings>("/api/settings/mcp/rotate-token", "POST")); showNotice("只读令牌已重置"); }
+    finally { settingsBusy.set(false); }
+  }
+  async function replay(flow: Flow) {
+    try {
+      const api = requireAPI();
+      const info = "request_body" in flow ? flow as Detail : await api.json<Detail>("/api/flows/" + flow.id);
+      const body: string[] = [];
+      const captured = info.request_body;
+      if (captured.truncated || captured.captured_size > 131072) throw new Error("请求体超出编辑上限或只保存了部分内容");
+      let offset = 0;
+      while (offset < captured.captured_size) {
+        const preview = await api.json<Preview>("/api/flows/" + flow.id + "/body?" + query({ side: "request", limit: 131072, offset }));
+        if (preview.encoding !== "utf-8" || preview.next_offset <= offset) throw new Error("无法在编辑器中重放这条请求的正文");
+        body.push(preview.data); offset = preview.next_offset;
+      }
+      isReplay.set(true); compose.set({ method: flow.method, url: flowURL(flow), headers: info.request_headers, body: body.join("") });
+    } catch (e) { showError(e); }
+  }
+  async function send(draft: Draft) {
+    const api = requireAPI();
+    composeWaiting.set(true);
+    compose.set(undefined);
+    try {
+      const reply = await api.write<{ flow_id: number }>("/api/compose", "POST", draft);
+      filterKind.set(""); search.set(""); selected.set(reply.flow_id); refresh.update(n => n + 1);
+      showNotice("请求已保存 #" + reply.flow_id);
+    } catch (e) {
+      showError(e);
+      compose.set(draft);
+    } finally { composeWaiting.set(false); }
+  }
+  async function decide(id: string, abort: boolean, draft?: Draft) {
+    const api = requireAPI();
+    await api.write("/api/breakpoints/pending/" + id + (abort ? "/abort" : "/resume"), "POST", draft);
+    pending.update(old => old.filter(item => item.id !== id));
+    if (!pending().length) interceptOpen.set(false);
+  }
   function rowMenu(row: number | undefined, x: number, y: number) {
-    if (row === undefined) return;
-    const f = rows()[row];
-    if (!f) return;
+    const flow = row === undefined ? undefined : sorted()[row];
+    if (!flow) return;
+    const target = flowURL(flow);
+    const addBreak = (stage: "request" | "response") => {
+      const state = rules();
+      if (!state) return;
+      const pattern = "$" + target;
+      const existing = state.breakpoints.find(item => item.pattern === pattern && item.stage === stage);
+      const next = existing ? state.breakpoints.map(item => item.id === existing.id ? { ...item, enabled: true } : item) : [...state.breakpoints, { id: Date.now().toString(36) + Math.random().toString(36).slice(2), pattern, stage, enabled: true }];
+      void saveRules({ ...state, breakpoints: next }).catch(showError);
+    };
     void Menu.popup([
-      { label: "复制 URL", onSelect: () => void copy(f.scheme + "://" + f.host + f.path) },
-      { label: "复制 cURL", onSelect: async () => {
-        try {
-          const api = client();
-          if (api) await copy(await (await api.request("/api/flows/" + f.id + "/curl")).text());
-        } catch (e) { error.set(message(e)); }
+      { label: "复制链接", onSelect: () => void copy(target) },
+      { label: "复制 cURL", onSelect: async () => { try { await copy(await (await requireAPI().request("/api/flows/" + flow.id + "/curl")).text()); } catch (e) { showError(e); } } },
+      { label: "编辑并重发", onSelect: () => void replay(flow) },
+      { label: "设为请求断点", onSelect: () => addBreak("request") },
+      { label: "设为响应断点", onSelect: () => addBreak("response") },
+      { label: "加入直通域名", onSelect: () => {
+        const host = flow.host.startsWith("[") ? flow.host.slice(1, flow.host.indexOf("]")) : flow.host.replace(/:\d+$/, "");
+        void saveSettings({ bypass_hosts: [...settings()?.bypass_hosts ?? [], host] }).then(() => showNotice("已加入直通域名")).catch(showError);
       } },
     ], { x, y });
   }
-
-  async function confirmClear() {
-    try {
-      const api = client();
-      if (!api) return;
-      await api.request("/api/flows/clear", undefined, "POST");
-      clear.set(false);
-      selected.set(undefined);
-      refresh.update(n => n + 1);
-    } catch (e) { error.set(message(e)); }
+  async function clearFlows() {
+    try { await requireAPI().write("/api/flows/clear", "POST"); clear.set(false); selected.set(undefined); refresh.update(n => n + 1); }
+    catch (e) { showError(e); }
   }
-
-  function selectRow(index: number) {
-    selected.set(rows()[index]?.id);
-    tab.set("概览");
-  }
-
-  function bodyPanel(f: Detail) {
-    const p = body();
-    const api = client();
-    return <View class="gap-3">
-      <Text class={caption}>{bodyBusy() ? "正在读取正文" : p?.data ? (p.encoding === "base64" ? "Base64 预览" : "正文预览") : "没有可显示的正文"}</Text>
-      {p?.truncated && <Text class="text-xs text-amber-600">只保存了部分正文</Text>}
-      {p?.decode_error && <Text class={caption}>压缩数据不完整，已显示可解码的部分</Text>}
-      {Boolean(p?.data) && <Text class="font-mono text-xs">{p?.data.match(/[\s\S]{1,180}/gu)?.join("\n")}</Text>}
-      {p?.has_more && api && <Button class={button} disabled={bodyBusy()} onPress={() => void loadBody(api, f.id, tab() === "请求体" ? "request" : "response", p.next_offset, bodyVersion)}><Text>读取下一段</Text></Button>}
-    </View>;
-  }
-
-  function details() {
-    const f = detail();
-    if (!f) return <Text class={caption}>{selected() ? "正在读取请求" : "选择一条请求查看详情"}</Text>;
-    switch (tab()) {
-      case "请求头": return <HeaderRows headers={f.request_headers} trailers={f.request_trailers} />;
-      case "响应头": return <HeaderRows headers={f.response_headers} trailers={f.response_trailers} />;
-      case "请求体": case "响应体": return bodyPanel(f);
-      case "SSE 事件": return <View class="gap-3">
-        <Text class={caption}>{f.is_sse ? "记录了 " + f.sse_event_count + " 个事件" : "这条响应没有 SSE 事件"}</Text>
-        {(f.sse_events ?? []).map(item => <View class="gap-1 border-b border-border pb-2">
-          <Text class={caption}>{item.offset_ms} ms　{item.event}{item.id ? "　" + item.id : ""}</Text><Text>{item.data}</Text>
-        </View>)}
-      </View>;
-      default: return <View class="gap-3">
-        <Text class="text-base font-semibold">{f.method} {f.scheme}://{f.host}{f.path}</Text>
-        <Text>{f.status}　{f.protocol}{f.upstream_protocol ? " → " + f.upstream_protocol : ""}</Text>
-        <Text class={caption}>收到响应头 {f.headers_ms} ms　总耗时 {f.duration_ms} ms</Text>
-        <Text class={caption}>请求 {bytes(f.req_size)}　响应 {bytes(f.res_size)}　{f.created_at}</Text>
-        {Boolean(f.error) && <Text class="text-red-600">{f.error}</Text>}
-      </View>;
-    }
-  }
-
-  return <View class="flex-1 bg-background">
-    <View class="flex-row items-center gap-2 border-b border-border px-4 py-3">
-      <Button class={button} disabled={!status()} onPress={() => { const address = status()?.proxy_addr; if (address) void copy("http://" + address); }}><Text>{status()?.proxy_addr ?? "代理地址"}{status() ? "  复制" : ""}</Text></Button>
-      <Text class={status() ? "text-xs text-emerald-600" : caption}>{connection()}</Text>
-      {status() && <Text class={caption}>{status()?.upstream_kind === "verge" ? "上游 Verge" : status()?.upstream ? "自定义上游" : status()?.verge_state !== "unavailable" ? "直接连接（检测到 Verge）" : "直接连接"}</Text>}
-      <Input class="flex-1 border border-border rounded-md px-3 py-1.5 text-sm text-foreground" placeholder="搜索域名或路径，支持 method:GET 和 status:200" value={filterText()} onChange={e => filterText.set(e.value)} onSubmit={() => applied.set(filterText())} />
-      <Button class={button} onPress={() => applied.set(filterText())}><Text>搜索</Text></Button>
-      <Button class={button} disabled={!status()} onPress={() => trust.set(true)}><Text>CA 证书</Text></Button>
-      <Button class={button} disabled={!status()} onPress={() => clear.set(true)}><Text>清空</Text></Button>
+  const copyAddress = () => { const current = address(); if (current) void copy(current); };
+  return <View class="flex-1 flex-row bg-tap-frame p-2 text-foreground">
+    <View class="w-[164px] pr-2 gap-2">
+      <View class={line + " px-2 pt-2 pb-3"}><View class="bg-accent rounded-md px-2 py-1"><Text class="text-accent-foreground font-bold">V</Text></View><Text class="font-semibold text-base">Verge Tap</Text></View>
+      {pages.map(item => <Action label={item} quiet active={item === page()} onPress={() => page.set(item)} />)}
+      <View class="flex-1" />
+      <Action label={address() ?? "代理地址"} onPress={copyAddress} disabled={!address()} />
+      <View class={line + " pl-2 pb-2"}><View class={"w-1.5 h-1.5 rounded-full " + (status() && !capturePaused() ? "bg-tap-green" : "bg-muted-foreground")} /><Text class={caption}>{!status() ? "等待 verge-tapd" : capturePaused() ? "抓包已暂停" : "正在抓包"}</Text></View>
     </View>
-    {Boolean(error()) && <Button class="px-4 py-1" onPress={() => error.set("")}><Text class="text-xs text-red-600">{error()}　关闭</Text></Button>}
-    <ResizablePanelGroup class="flex-1" axis="vertical" handleClass="bg-border group-hover:bg-primary transition duration-150">
-      <ResizablePanel size={350} minSize={140}>
-        <DataTable testID="flows" columns={columns} data={rows().map(f => ({ ...f, type: f.is_sse ? "SSE" : f.content_type.split(";", 1)[0], size: bytes(f.res_size), time: f.duration_ms + " ms" }))}
-          class="flex-1" selection={tableSelection()} rowHeight={28} headerHeight={30} onRowPress={e => selectRow(e.row)} onRowActivate={e => selectRow(e.row)} onContextMenu={e => rowMenu(e.row ?? undefined, e.x, e.y)} />
-        <View class="flex-row items-center justify-between border-t border-border px-4 py-1">
-          <Text class={caption}>已显示 {rows().length} 条{status()?.dropped_flows ? "　跳过 " + status()?.dropped_flows + " 条" : ""}</Text>
-          {next() && <Button class={button} disabled={pageBusy()} onPress={() => void more()}><Text>加载更早的请求</Text></Button>}
+    <View class="flex-1 min-w-0 rounded-xl border border-border bg-background overflow-hidden">
+      {Boolean(error() || notice()) && <View class={line + " px-3 py-2 border-b border-border justify-between"}><Text class={error() ? "text-xs text-tap-danger" : "text-xs text-tap-green"}>{error() || notice()}</Text><Action label="关闭" onPress={() => { error.set(""); notice.set(""); }} /></View>}
+      {page() === "流量" ? <View class="flex-1">
+        <PageHead title="流量">
+          <Action label={capturePaused() ? "开始抓包" : "暂停抓包"} disabled={!status() || settingsBusy()} onPress={() => void saveSettings({ paused: !capturePaused() }).catch(showError)} />
+          <Action label="新建请求" primary disabled={!status() || capturePaused() || composeWaiting()} onPress={() => { isReplay.set(false); compose.set({ method: "GET", url: "", headers: {}, body: "" }); }} />
+          <Action label="复制代理地址" disabled={!address()} onPress={copyAddress} />
+          {pending().length > 0 && <Action label={"待处理断点 " + pending().length} active onPress={() => setTimeout(() => interceptOpen.set(true), 0)} />}
+        </PageHead>
+        <View class={line + " flex-wrap border-b border-border px-3 py-2"}>
+          {filters.map(([id, label]) => <Action label={label} active={id === filterKind()} onPress={() => filterKind.set(id)} />)}
+          <Input class={field + " flex-1 min-w-[155px]"} placeholder="搜索域名、路径或状态码" value={search()} onChange={e => search.set(e.value)} />
+          <Action label="清空" danger disabled={!status()} onPress={() => clear.set(true)} />
         </View>
-      </ResizablePanel>
-      <ResizablePanel minSize={125}>
-        <View class="flex-row items-center gap-1 border-b border-border px-3 py-1">
-          {tabs.map(item => <Button class={tab() === item ? button : "px-3 py-1.5 rounded-md hover:bg-muted transition duration-150"} onPress={() => tab.set(item)}><Text class="text-sm">{item}</Text></Button>)}
-        </View>
-        <Scroll class="flex-1"><View class="p-4" selectable>{details()}</View></Scroll>
-      </ResizablePanel>
-    </ResizablePanelGroup>
-    <Dialog open={trust()} onOpenChange={e => trust.set(e.open)} animation="fade" accessibilityLabel="信任 CA 证书" class="bg-background rounded-lg">
-      <View class="p-6 gap-3 w-[520px]" selectable><Text class="text-lg font-semibold">信任 CA 证书</Text>
-        <Text>在要抓包的浏览器或系统里导入下面的证书。macOS 可在「钥匙串访问」中导入，再打开证书的「信任」设置。</Text>
-        <Text class="font-mono text-sm">{status()?.ca_cert_path ?? ""}</Text>
-        <Button class={button} onPress={() => void copy(status()?.ca_cert_path ?? "")}><Text>复制证书路径</Text></Button>
-        <Button class={button} onPress={() => trust.set(false)}><Text>关闭</Text></Button>
-      </View>
-    </Dialog>
+        <ResizablePanelGroup class="flex-1" handleClass="bg-border w-[3px] group-hover:bg-primary transition duration-150" handleAccessibilityLabel="调整列表和详情宽度">
+          <ResizablePanel size={570} minSize={270} class="min-w-0">
+            <DataTable testID="flows" accessibilityLabel="流量列表" class="flex-1" columns={columns} rowHeight={30} headerHeight={32} stripe fontSize={12} columnSelectable={false}
+              classes={{ header: "bg-muted border-b border-border", headerCell: "px-1.5 text-muted-foreground text-xs", cell: "px-1.5", rowOdd: "bg-tap-frame/50", rowHover: "bg-muted", rowSelected: "bg-accent" }}
+              data={sorted().map(flow => ({ ...flow, status: flow.status || "—", duration_ms: flow.duration_ms + " ms", res_size: bytes(flow.res_size), badge: flow.matched_rules?.length ? "↯ " + flow.matched_rules.length : "" }))}
+              selection={selection()} onSelectionChange={e => { const row = e.selection?.row; if (typeof row === "number") selected.set(sorted()[row]?.id); }}
+              onRowPress={e => selected.set(sorted()[e.row]?.id)} sort={sort()} onSortChange={e => sort.set(e.sort)} onContextMenu={e => rowMenu(e.row ?? undefined, e.x, e.y)} />
+            <View class={line + " justify-between border-t border-border px-3 py-2"}>
+              <Text class={caption}>已显示 {rows().length} 条{status()?.dropped_flows ? "，跳过 " + status()?.dropped_flows + " 条" : ""}</Text>
+              {next() && <Action label="加载更早的请求" disabled={pageBusy()} onPress={() => void more()} />}
+            </View>
+          </ResizablePanel>
+          <ResizablePanel minSize={250} class="min-w-0"><FlowDetail api={client()} flow={detail()} selected={selected()} onReplay={flow => void replay(flow)} /></ResizablePanel>
+        </ResizablePanelGroup>
+      </View> : page() === "规则" ? <RulePage data={rules()} save={saveRules} busy={rulesBusy()} failure={showError} /> : <SettingsPage api={client()} data={settings()} save={saveSettings} rotate={rotate} copy={value => void copy(value)} busy={settingsBusy()} failure={showError} />}
+    </View>
+    <RequestSheets compose={compose()} isReplay={isReplay()} pending={pending()} interceptOpen={interceptOpen()} send={send} decide={decide}
+      closeCompose={() => compose.set(undefined)} closeBreaks={() => interceptOpen.set(false)} />
     <Dialog open={clear()} onOpenChange={e => clear.set(e.open)} animation="fade" accessibilityLabel="清空抓包记录" class="bg-background rounded-lg">
-      <View class="p-6 gap-3 w-[380px]"><Text class="text-lg font-semibold">清空抓包记录</Text>
-        <Text>删除当前保存的请求和正文。之后的请求会继续记录。</Text>
-        <View class="flex-row justify-end gap-2">
-          <Button class={button} onPress={() => clear.set(false)}><Text>取消</Text></Button>
-          <Button class={button} onPress={() => void confirmClear()}><Text class="text-red-600">清空记录</Text></Button>
-        </View>
+      <View class="p-5 gap-3 w-[370px]"><Text class="text-lg font-semibold">清空抓包记录</Text><Text>删除当前保存的请求和正文。</Text>
+        <View class={line + " justify-end"}><Action label="取消" onPress={() => clear.set(false)} /><Action label="清空记录" danger onPress={() => void clearFlows()} /></View>
       </View>
     </Dialog>
   </View>;
 }
 
-mount(() => <Window id="main" title="Verge Tap" defaultSize={{ width: 1170, height: 760 }}><App /></Window>);
+mount(() => <Window id="main" title="Verge Tap" defaultSize={{ width: 1220, height: 760 }}><App /></Window>);
