@@ -28,6 +28,16 @@ type PageName = keyof typeof pages;
 const pageNames = Object.keys(pages) as PageName[];
 const flowURL = (flow: Flow) => flow.scheme + "://" + flow.host + flow.path;
 
+function mergeFlows(existing: Flow[], incoming: Flow[]): Flow[] {
+  const byId = new Map<number, Flow>();
+  for (const item of existing) byId.set(item.id, item);
+  for (const item of incoming) {
+    const previous = byId.get(item.id);
+    if (!previous || item.commit_seq >= previous.commit_seq) byId.set(item.id, item);
+  }
+  return Array.from(byId.values()).sort((a, b) => b.id - a.id);
+}
+
 function App() {
   const client = signal<Client | undefined>(undefined);
   const status = signal<Status | undefined>(undefined);
@@ -57,6 +67,7 @@ function App() {
   const composeWaiting = signal(false);
   let activeQuery = 0;
   let pendingVersion = 0;
+  let requestDetailRefresh: (() => void) | undefined;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -188,8 +199,15 @@ function App() {
               after = update.seq;
               const flow = update.flow;
               if (flow) {
-                rows.update(old => old.some(item => item.id === flow.id) ? old : [flow, ...old]);
+                rows.update(old => mergeFlows(old, [flow]));
                 if (selected() === undefined) selected.set(flow.id);
+                else if (selected() === flow.id) requestDetailRefresh?.();
+              } else if (update.flowId !== undefined && (update.kind === "sse" || update.kind === "ws")) {
+                rows.update(old => old.map(item => item.id !== update.flowId || update.seq < item.commit_seq ? item : {
+                  ...item, commit_seq: update.seq,
+                  ...(update.kind === "sse" ? { sse_event_count: update.total ?? item.sse_event_count } : { ws_frame_count: update.total }),
+                }));
+                if (selected() === update.flowId) requestDetailRefresh?.();
               }
             });
           } catch { if (signal.aborted) return; }
@@ -201,11 +219,25 @@ function App() {
   });
   effect(() => {
     const api = client(), id = selected();
-    detail.set(undefined);
-    if (!api || !id) return;
+    requestDetailRefresh = undefined;
+    if (!api || !id) { detail.set(undefined); return; }
     const controller = new AbortController();
-    void api.json<Detail>("/api/flows/" + id, controller.signal).then(flow => { if (!controller.signal.aborted) detail.set(flow); }).catch(e => { if (!controller.signal.aborted) showError(e); });
-    return () => controller.abort();
+    let inFlight = false, dirty = false;
+    const load = () => {
+      if (controller.signal.aborted) return;
+      if (inFlight) { dirty = true; return; }
+      inFlight = true;
+      void api.json<Detail>("/api/flows/" + id, controller.signal)
+        .then(flow => { if (!controller.signal.aborted) detail.set(flow); })
+        .catch(e => { if (!controller.signal.aborted) showError(e); })
+        .finally(() => {
+          inFlight = false;
+          if (dirty && !controller.signal.aborted) { dirty = false; load(); }
+        });
+    };
+    requestDetailRefresh = load;
+    load();
+    return () => { requestDetailRefresh = undefined; controller.abort(); };
   });
 
   async function more() {
@@ -216,7 +248,7 @@ function App() {
     try {
       const response = await api.json<Page>("/api/flows?" + query({ ...currentFilter(), cursor }));
       if (version !== activeQuery) return;
-      rows.update(old => [...old, ...response.flows]); next.set(response.next_cursor);
+      rows.update(old => mergeFlows(old, response.flows)); next.set(response.next_cursor);
     } catch (e) { if (version === activeQuery) showError(e); }
     finally { if (version === activeQuery) pageBusy.set(false); }
   }
@@ -375,7 +407,7 @@ function App() {
                   {next() && <Action label="加载更早的请求" icon="arrow-down" quiet disabled={pageBusy()} onPress={() => void more()} />}
                 </View>
               </ResizablePanel>
-              <ResizablePanel size={440} minSize={280} class="min-w-0"><FlowDetail api={client()} flow={detail()} selected={selected()} onReplay={flow => void replay(flow)} /></ResizablePanel>
+              <ResizablePanel size={440} minSize={280} class="min-w-0"><FlowDetail api={client()} flow={detail()?.id === selected() ? detail() : undefined} selected={selected()} onReplay={flow => void replay(flow)} /></ResizablePanel>
             </ResizablePanelGroup>}
         </View> : page() === "规则" ? <RulePage data={rules()} save={saveRules} busy={rulesBusy()} failure={showError} /> : <SettingsPage api={client()} data={settings()} save={saveSettings} rotate={rotate} copy={value => void copy(value)} busy={settingsBusy()} failure={showError} />}
       </View>

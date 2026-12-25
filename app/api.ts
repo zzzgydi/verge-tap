@@ -13,6 +13,8 @@ export type Flow = {
   duration_ms: number;
   is_sse: boolean;
   sse_event_count: number;
+  is_websocket?: boolean;
+  ws_frame_count?: number;
   created_at: string;
   matched_rules?: { group: string; action: string; line?: number }[];
 };
@@ -51,7 +53,7 @@ export type Preview = {
   decode_error?: string;
 };
 export type Filter = Record<string, string>;
-type Update = { kind: string; seq: number; flow?: Flow };
+type Update = { kind: string; seq: number; flow?: Flow; flowId?: number; total?: number };
 
 export function parseFilter(input: string): Filter {
   const filters: Filter = {};
@@ -119,7 +121,7 @@ export class Client {
           const data = lines.find(line => line.startsWith("data: "))?.slice(6);
           if (kind && data) {
             const update = JSON.parse(data);
-            onUpdate({ kind, seq: update.commit_seq ?? after, flow: kind === "flow" ? update : undefined });
+            onUpdate({ kind, seq: update.commit_seq ?? after, flow: kind === "flow" ? update : undefined, flowId: update.flow_id, total: update.total });
           }
           boundary = pending.indexOf("\n\n");
         }
