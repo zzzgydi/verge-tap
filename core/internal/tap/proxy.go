@@ -15,9 +15,13 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/net/http2"
+	"golang.org/x/net/idna"
 )
+
+var wsDrainTimeout = 2 * time.Second
 
 type Proxy struct {
 	ca          *CA
@@ -30,12 +34,12 @@ type Proxy struct {
 	bypass      []string
 	mu          sync.Mutex
 	closed      bool
-	connections map[net.Conn]struct{}
+	connections map[io.Closer]struct{}
 	workers     sync.WaitGroup
 }
 
 func NewProxy(ca *CA, store *Store, upstream *url.URL, bypass []string, roots *x509.CertPool) *Proxy {
-	p := &Proxy{ca: ca, store: store, upstream: upstream, bypass: bypass, connections: make(map[net.Conn]struct{}), dialer: net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}}
+	p := &Proxy{ca: ca, store: store, upstream: upstream, bypass: bypass, connections: make(map[io.Closer]struct{}), dialer: net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}}
 	p.transport = &http.Transport{DialContext: p.dialer.DialContext, ForceAttemptHTTP2: true, DisableCompression: true, MaxIdleConns: 128, MaxIdleConnsPerHost: 16, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ExpectContinueTimeout: time.Second, ResponseHeaderTimeout: 60 * time.Second, TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}
 	p.transport.Proxy = p.proxyFor
 	p.upgrades = p.transport.Clone()
@@ -45,7 +49,7 @@ func NewProxy(ca *CA, store *Store, upstream *url.URL, bypass []string, roots *x
 	return p
 }
 
-func (p *Proxy) track(c net.Conn) bool {
+func (p *Proxy) track(c io.Closer) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {
@@ -55,7 +59,7 @@ func (p *Proxy) track(c net.Conn) bool {
 	return true
 }
 
-func (p *Proxy) untrack(c net.Conn) { p.mu.Lock(); delete(p.connections, c); p.mu.Unlock() }
+func (p *Proxy) untrack(c io.Closer) { p.mu.Lock(); delete(p.connections, c); p.mu.Unlock() }
 
 func (p *Proxy) Close() {
 	p.mu.Lock()
@@ -69,32 +73,71 @@ func (p *Proxy) Close() {
 	p.workers.Wait()
 }
 
-func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (p *Proxy) enter() bool {
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.closed {
-		p.mu.Unlock()
+		return false
+	}
+	p.workers.Add(1)
+	return true
+}
+
+func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !p.enter() {
 		http.Error(w, "proxy shutting down", 503)
 		return
 	}
-	p.workers.Add(1)
-	p.mu.Unlock()
 	defer p.workers.Done()
 	if r.Method == http.MethodConnect {
 		p.connect(w, r)
 		return
 	}
-	if r.URL.Scheme != "http" || r.URL.Host == "" || r.URL.User != nil {
+	if hostOnly(r.URL.Host) == certDownloadHost {
+		if r.URL.Scheme != "http" || r.URL.User != nil || (r.URL.Port() != "" && r.URL.Port() != "80") {
+			http.NotFound(w, r)
+			return
+		}
+		p.ca.download(w, r)
+		return
+	}
+	if (r.URL.Scheme != "http" && !(r.URL.Scheme == "ws" && isWebSocketUpgrade(r))) || r.URL.Host == "" || r.URL.User != nil {
 		http.Error(w, "use an explicit HTTP proxy request", 400)
 		return
 	}
 	p.forward(w, r, r.URL.Host, "http", nil)
 }
 
+func isDomainDot(r rune) bool {
+	return r == '.' || r == '\u3002' || r == '\uff0e' || r == '\uff61'
+}
+
+func hasNonASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] >= utf8.RuneSelf {
+			return true
+		}
+	}
+	return false
+}
+
 func hostOnly(host string) string {
 	if name, _, err := net.SplitHostPort(host); err == nil {
 		host = name
 	}
-	return strings.TrimRight(strings.ToLower(strings.Trim(host, "[]")), ".")
+	host = strings.TrimRightFunc(strings.Trim(host, "[]"), isDomainDot)
+	lower := strings.ToLower(host)
+	if strings.Contains(lower, "xn--") {
+		if unicode, err := idna.Punycode.ToUnicode(lower); err == nil {
+			host = strings.TrimRightFunc(unicode, isDomainDot)
+		}
+	}
+	if hasNonASCII(host) {
+		if ascii, err := idna.Lookup.ToASCII(host); err == nil {
+			host = ascii
+		}
+	}
+	return strings.TrimRight(strings.ToLower(host), ".")
 }
 
 func (p *Proxy) isBypass(host string) bool {
@@ -135,6 +178,11 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 	host = hostOnly(host)
 	if host == "" {
 		http.Error(w, "missing CONNECT host", 400)
+		return
+	}
+	if host == certDownloadHost {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	if p.control != nil {
@@ -190,6 +238,11 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 	tlsConn.SetDeadline(time.Time{})
 	state := tlsConn.ConnectionState()
 	handler := http.HandlerFunc(func(w http.ResponseWriter, inner *http.Request) {
+		if !p.enter() {
+			http.Error(w, "proxy shutting down", http.StatusServiceUnavailable)
+			return
+		}
+		defer p.workers.Done()
 		expected := target
 		supplied := inner.Host
 		if _, _, err := net.SplitHostPort(supplied); err != nil {
@@ -311,6 +364,10 @@ func cleanHeaders(h http.Header) {
 	}
 }
 
+func isWebSocketUpgrade(r *http.Request) bool {
+	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket") && hasToken(r.Header.Values("Connection"), "upgrade")
+}
+
 func hasToken(values []string, token string) bool {
 	for _, value := range values {
 		for _, part := range strings.Split(value, ",") {
@@ -337,6 +394,9 @@ func (c *requestCapture) Read(b []byte) (int, error) {
 	defer c.mu.Unlock()
 	c.store.Add(c.active, 0, b[:n])
 	if errors.Is(err, io.EOF) {
+		if c.active != nil {
+			c.active.reqStreaming.Store(false)
+		}
 		for k := range c.dest {
 			c.dest[k] = c.source[k]
 		}
@@ -347,6 +407,9 @@ func (c *requestCapture) Read(b []byte) (int, error) {
 func (c *requestCapture) detach() http.Header {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.active != nil {
+		c.active.reqStreaming.Store(false)
+	}
 	c.active = nil
 	return c.trailers
 }
@@ -355,6 +418,14 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme s
 	out := r.Clone(r.Context())
 	out.URL.Scheme, out.URL.Host = scheme, target
 	out.RequestURI = ""
+	if hostOnly(out.URL.Host) == certDownloadHost {
+		err := errors.New("tap.local is reserved for certificate downloads over the HTTP proxy")
+		if result != nil {
+			result <- captureResult{err: err}
+		}
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	started := time.Now()
 	var plan appliedRules
 	capturing := true
@@ -411,10 +482,13 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme s
 	if out.Body != nil && out.Body != http.NoBody {
 		out.Trailer = out.Trailer.Clone()
 		cleanHeaders(out.Trailer)
+		if c != nil {
+			c.reqStreaming.Store(true)
+		}
 		body = &requestCapture{ReadCloser: out.Body, active: c, store: p.store, source: r.Trailer, dest: out.Trailer}
 		out.Body = body
 	}
-	upgrade := strings.EqualFold(r.Header.Get("Upgrade"), "websocket") && hasToken(r.Header.Values("Connection"), "upgrade")
+	upgrade := isWebSocketUpgrade(r)
 	teTrailers := hasToken(r.Header.Values("TE"), "trailers")
 	cleanHeaders(out.Header)
 	if teTrailers {
@@ -454,7 +528,7 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme s
 		flow.ResponseHeaders = res.Header.Clone()
 	}
 	if upgrade && res.StatusCode == http.StatusSwitchingProtocols {
-		p.websocket(w, res, c, finish)
+		p.websocket(w, res, c)
 		return
 	}
 	cleanHeaders(res.Header)
@@ -475,9 +549,9 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme s
 	if isSSE {
 		_ = controller.Flush()
 	}
-	var parser *sseParser
-	if isSSE && c != nil && (res.Header.Get("Content-Encoding") == "" || strings.EqualFold(res.Header.Get("Content-Encoding"), "identity")) {
-		parser = &sseParser{flow: flow, start: c.start}
+	var live *liveCapture
+	if isSSE && c != nil {
+		live = p.store.startLive(c, strings.Join(res.Header.Values("Content-Encoding"), ","))
 	}
 	buf := make([]byte, chunkSize)
 	for {
@@ -487,10 +561,10 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme s
 			if isSSE && writeErr == nil {
 				writeErr = controller.Flush()
 			}
-			if parser != nil {
-				parser.add(buf[:sent])
-			}
 			p.store.Add(c, 1, buf[:sent])
+			if live != nil {
+				live.input[0].observe(buf[:sent])
+			}
 			if writeErr != nil {
 				if flow != nil {
 					flow.Error = writeErr.Error()
@@ -519,12 +593,17 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme s
 	}
 }
 
-func (p *Proxy) websocket(w http.ResponseWriter, res *http.Response, c *capture, finish func()) {
+func (p *Proxy) websocket(w http.ResponseWriter, res *http.Response, c *capture) {
 	upstream, ok := res.Body.(io.ReadWriteCloser)
 	if !ok || !strings.EqualFold(res.Header.Get("Upgrade"), "websocket") || !hasToken(res.Header.Values("Connection"), "upgrade") {
 		http.Error(w, "invalid WebSocket upgrade", 502)
 		return
 	}
+	if !p.track(upstream) {
+		http.Error(w, "proxy shutting down", http.StatusServiceUnavailable)
+		return
+	}
+	defer p.untrack(upstream)
 	client, buf, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		http.Error(w, "WebSocket upgrade requires HTTP/1.1", 502)
@@ -551,13 +630,21 @@ func (p *Proxy) websocket(w http.ResponseWriter, res *http.Response, c *capture,
 	if err := buf.Flush(); err != nil {
 		return
 	}
+	var send, recv io.Writer = upstream, client
 	if c != nil {
 		c.flow.Protocol += " / WebSocket"
-		finish()
+		c.flow.IsWebSocket = true
+		live := p.store.startLive(c, "")
+		send, recv = observedWriter{send, live.input[0]}, observedWriter{recv, live.input[1]}
 	}
 	done := make(chan struct{})
-	go func() { _, _ = io.Copy(upstream, buf.Reader); upstream.Close(); close(done) }()
-	_, _ = io.Copy(client, upstream)
+	go func() {
+		_, _ = io.Copy(send, buf.Reader)
+		upstream.Close()
+		_ = client.SetWriteDeadline(time.Now().Add(wsDrainTimeout))
+		close(done)
+	}()
+	_, _ = io.Copy(recv, upstream)
 	client.Close()
 	upstream.Close()
 	<-done

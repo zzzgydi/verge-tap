@@ -239,6 +239,20 @@ func TestSSEFlushAndSummary(t *testing.T) {
 	}
 	id := getPage(t, s, 1).Flows[0].ID
 	f, _, err := s.get(context.Background(), id)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	for err == nil && f.Active {
+		wake := s.wake()
+		f, _, err = s.get(ctx, id)
+		if err != nil || !f.Active {
+			break
+		}
+		select {
+		case <-wake:
+		case <-ctx.Done():
+			t.Fatal("SSE capture did not finish")
+		}
+	}
 	if err != nil || !f.IsSSE || f.SSECount != 2 || len(f.Events) != 2 || f.Events[0].Event != "delta" || f.Events[1].ID != "1" || f.Events[1].Data != "second\nthird" {
 		t.Fatalf("bad SSE summary: %+v %v", f, err)
 	}

@@ -151,6 +151,9 @@ func (p *Proxy) applyRequest(r *http.Request, plan appliedRules, flow *Flow, set
 		}
 		r.URL, r.Host = &remote, remote.Host
 	}
+	if hostOnly(r.URL.Host) == certDownloadHost {
+		return errors.New("tap.local is reserved for certificate downloads over the HTTP proxy")
+	}
 	if plan.rules != nil {
 		if err := isOwnListener(r.Context(), r.URL, p.control.addresses); err != nil {
 			return err
@@ -270,13 +273,9 @@ func (w discardResponse) Write(data []byte) (int, error) { return len(data), nil
 func (w discardResponse) Flush()                         {}
 
 func (p *Proxy) compose(ctx context.Context, target *url.URL, draft edit) (int64, error) {
-	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
+	if !p.enter() {
 		return 0, errors.New("proxy shutting down")
 	}
-	p.workers.Add(1)
-	p.mu.Unlock()
 	defer p.workers.Done()
 	method := draft.Method
 	if method == "" {

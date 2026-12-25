@@ -29,6 +29,7 @@ func NewAPI(store *Store, runtime Runtime, uiToken, mcpToken string) *API {
 	a.mux.HandleFunc("GET /api/flows", a.list)
 	a.mux.HandleFunc("GET /api/flows/{id}", a.flow)
 	a.mux.HandleFunc("GET /api/flows/{id}/body", a.body)
+	a.mux.HandleFunc("GET /api/flows/{id}/ws-frames", a.wsFrames)
 	a.mux.HandleFunc("GET /api/flows/{id}/curl", a.curl)
 	a.mux.HandleFunc("POST /api/flows/clear", a.clear)
 	a.mux.HandleFunc("GET /api/events", a.events)
@@ -96,14 +97,15 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, struct {
 		Runtime
-		Paused     bool     `json:"paused"`
-		Running    bool     `json:"running"`
-		Count      int64    `json:"capture_count"`
-		Seq        int64    `json:"commit_seq"`
-		Dropped    int64    `json:"dropped_flows"`
-		Errors     int64    `json:"storage_errors"`
-		Checkpoint *Metrics `json:"checkpoint"`
-	}{runtime, paused, true, count, seq, a.store.dropped.Load(), a.store.errors.Load(), a.store.metrics.Load()})
+		CertDownloadURL string   `json:"cert_download_url"`
+		Paused          bool     `json:"paused"`
+		Running         bool     `json:"running"`
+		Count           int64    `json:"capture_count"`
+		Seq             int64    `json:"commit_seq"`
+		Dropped         int64    `json:"dropped_flows"`
+		Errors          int64    `json:"storage_errors"`
+		Checkpoint      *Metrics `json:"checkpoint"`
+	}{runtime, certDownloadURL, paused, true, count, seq, a.store.dropped.Load(), a.store.errors.Load(), a.store.metrics.Load()})
 }
 
 func queryInt(r *http.Request, key string, fallback, minValue, maxValue int64) (int64, error) {
@@ -290,7 +292,7 @@ func (a *API) events(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if f.Kind != "breakpoints" {
-			flows, high, reset, err := a.store.updates(r.Context(), after, f)
+			updates, high, reset, err := a.store.updates(r.Context(), after, f)
 			if err != nil {
 				return
 			}
@@ -300,17 +302,23 @@ func (a *API) events(w http.ResponseWriter, r *http.Request) {
 			}
 			if high > after {
 				if write(func() error {
-					for _, f := range flows {
-						if err := event(w, "flow", f.Seq, f); err != nil {
+					var cursor int64
+					for _, update := range updates {
+						cursor = update.seq
+						if err := event(w, update.kind, update.seq, update.payload); err != nil {
 							return err
 						}
 					}
-					if len(flows) == 0 || flows[len(flows)-1].Seq < high {
+					if cursor < high && len(updates) < updatePageSize {
 						return event(w, "cursor", high, map[string]int64{"commit_seq": high})
 					}
 					return nil
 				}) != nil {
 					return
+				}
+				if len(updates) == updatePageSize {
+					after = updates[len(updates)-1].seq
+					continue
 				}
 				after = high
 			}
