@@ -16,7 +16,20 @@ func processAlive(pid int) bool {
 		return false
 	}
 	err := unix.Kill(pid, 0)
-	return err == nil || errors.Is(err, unix.EPERM)
+	if err != nil && !errors.Is(err, unix.EPERM) {
+		return false
+	}
+	return !processZombie(pid)
+}
+
+func watchParent(pid int) (func() bool, func(), error) {
+	if pid < 1 || pid == os.Getpid() || int64(pid) > 1<<31-1 {
+		return nil, nil, errors.New("invalid parent PID")
+	}
+	actualParent := pid == os.Getppid()
+	return func() bool {
+		return (!actualParent || os.Getppid() == pid) && processAlive(pid)
+	}, func() {}, nil
 }
 
 func lockDir(dir string) (*os.File, error) {

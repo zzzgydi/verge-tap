@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -31,14 +32,32 @@ type Runtime struct {
 	StartedAt    string `json:"started_at"`
 }
 
+type readyMessage struct {
+	Type       string `json:"type"`
+	Version    string `json:"version"`
+	PID        int    `json:"pid"`
+	ProxyAddr  string `json:"proxy_addr"`
+	APIAddr    string `json:"api_addr"`
+	CACertPath string `json:"ca_cert_path"`
+	UIToken    string `json:"ui_token"`
+	MCPToken   string `json:"mcp_token"`
+	Upstream   string `json:"upstream"`
+}
+
 type Config struct {
 	Dir                string
 	ProxyPort, APIPort int
+	ProxyAddr, APIAddr string
 	Upstream           string
 	Bypass             []string
 	VergeRuntime       string
 	LANHost            string
 	AppManaged         bool
+	NoRuntimeFile      bool
+	ParentPID          int
+	ExitOnEOF          io.ReadCloser
+	ReadyJSON          io.Writer
+	Version            string
 }
 
 func ConfigDir() (string, error) {
@@ -60,14 +79,31 @@ func token() string {
 	return hex.EncodeToString(key[:])
 }
 
-func listen(port int) (net.Listener, error) {
-	return net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+func listen(address string, port int) (net.Listener, error) {
+	if address == "" {
+		address = net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	}
+	host, rawPort, err := net.SplitHostPort(address)
+	n, portErr := strconv.Atoi(rawPort)
+	if err != nil || portErr != nil || n < 0 || n > 65535 {
+		return nil, errors.New("listener address must be a loopback host and numeric port (0–65535)")
+	}
+	if strings.EqualFold(host, "localhost") {
+		host = "127.0.0.1"
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		return nil, errors.New("listener address must use a loopback host")
+	}
+	return net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(n)))
 }
 
 func parseUpstream(ctx context.Context, raw string, addresses ...string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("upstream must be an http:// or https:// proxy URL")
+	}
+	if hostOnly(u.Host) == certDownloadHost {
+		return nil, errors.New("tap.local cannot be an upstream proxy")
 	}
 	port := u.Port()
 	if port == "" {
@@ -116,7 +152,8 @@ func localMixed(ctx context.Context, port int, addresses []string) string {
 	}
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 	for _, own := range addresses {
-		if addr == own {
+		_, ownPort, _ := net.SplitHostPort(own)
+		if ownPort == strconv.Itoa(port) {
 			return ""
 		}
 	}
@@ -175,6 +212,40 @@ func discoverVerge(ctx context.Context, root, override string, addresses ...stri
 }
 
 func Run(ctx context.Context, cfg Config) (runErr error) {
+	ctx, cancelHost := context.WithCancel(ctx)
+	defer cancelHost()
+	if cfg.ParentPID != 0 {
+		check, release, err := watchParent(cfg.ParentPID)
+		if err != nil {
+			return err
+		}
+		defer release()
+		if !check() {
+			return errors.New("parent process is not running")
+		}
+		parentDone := make(chan struct{})
+		defer func() { cancelHost(); <-parentDone }()
+		go func() {
+			defer close(parentDone)
+			ticker := time.NewTicker(250 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if !check() {
+						cancelHost()
+						return
+					}
+				}
+			}
+		}()
+	}
+	if cfg.ExitOnEOF != nil {
+		defer cfg.ExitOnEOF.Close()
+		go func() { _, _ = io.Copy(io.Discard, cfg.ExitOnEOF); cancelHost() }()
+	}
 	dir, err := filepath.Abs(cfg.Dir)
 	if err != nil {
 		return err
@@ -187,12 +258,12 @@ func Run(ctx context.Context, cfg Config) (runErr error) {
 		return err
 	}
 	defer lock.Close()
-	proxyListener, err := listen(cfg.ProxyPort)
+	proxyListener, err := listen(cfg.ProxyAddr, cfg.ProxyPort)
 	if err != nil {
 		return err
 	}
 	defer proxyListener.Close()
-	apiListener, err := listen(cfg.APIPort)
+	apiListener, err := listen(cfg.APIAddr, cfg.APIPort)
 	if err != nil {
 		return err
 	}
@@ -222,7 +293,7 @@ func Run(ctx context.Context, cfg Config) (runErr error) {
 	if err != nil {
 		return err
 	}
-	if cfg.AppManaged {
+	if !cfg.NoRuntimeFile && (cfg.AppManaged || cfg.ExitOnEOF != nil || cfg.ParentPID != 0) {
 		defer func() { runErr = errors.Join(runErr, control.clearSessionTokens()) }()
 	}
 	ca, err := OpenCA(dir)
@@ -236,10 +307,23 @@ func Run(ctx context.Context, cfg Config) (runErr error) {
 	defer func() { runErr = errors.Join(runErr, store.Close()) }()
 	runtime := control.runtime(Runtime{PID: os.Getpid(), ProxyAddr: addresses[0], APIAddr: addresses[1], CACertPath: ca.Path, LANAddr: lanAddr, StartedAt: time.Now().UTC().Format(time.RFC3339Nano)})
 	runtimePath := filepath.Join(dir, "runtime.json")
-	if err := writeJSONFile(runtimePath, runtime); err != nil {
-		return err
+	if cfg.NoRuntimeFile {
+		if err := os.Remove(runtimePath); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	} else {
+		if err := writeJSONFile(runtimePath, runtime); err != nil {
+			return err
+		}
+		defer func() {
+			if err := os.Remove(runtimePath); err != nil && !os.IsNotExist(err) {
+				runErr = errors.Join(runErr, err)
+			}
+		}()
 	}
-	defer os.Remove(runtimePath)
+	if ctx.Err() != nil {
+		return nil
+	}
 	proxy := NewProxy(ca, store, nil, nil, nil)
 	proxy.control = control
 	store.diskLimit.Store(control.settings.Load().StorageMB << 20)
@@ -271,9 +355,19 @@ func Run(ctx context.Context, cfg Config) (runErr error) {
 		go func() { failure <- lanServer.Serve(lan) }()
 	}
 	log.Printf("proxy http://%s | API http://%s | CA %s | upstream %s %s", runtime.ProxyAddr, runtime.APIAddr, runtime.CACertPath, runtime.UpstreamKind, runtime.Upstream)
-	select {
-	case <-ctx.Done():
-	case runErr = <-failure:
+	if cfg.ReadyJSON != nil {
+		creds := control.tokens.Load()
+		runErr = json.NewEncoder(cfg.ReadyJSON).Encode(readyMessage{
+			Type: "ready", Version: cfg.Version, PID: runtime.PID, ProxyAddr: runtime.ProxyAddr,
+			APIAddr: runtime.APIAddr, CACertPath: runtime.CACertPath, UIToken: creds.UI,
+			MCPToken: creds.MCP, Upstream: runtime.Upstream,
+		})
+	}
+	if runErr == nil {
+		select {
+		case <-ctx.Done():
+		case runErr = <-failure:
+		}
 	}
 	cancel()
 	_ = proxyServer.Close()

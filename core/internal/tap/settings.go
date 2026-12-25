@@ -42,6 +42,7 @@ type controls struct {
 	rules                         atomic.Pointer[ruleSet]
 	breaks                        *breakpoints
 	tokens                        atomic.Pointer[credentials]
+	noRuntimeFile                 bool
 }
 
 type credentials struct {
@@ -61,7 +62,7 @@ func loadJSON(path string, into any) error {
 }
 
 func openControls(ctx context.Context, dir, root string, cfg Config, addresses []string) (*controls, error) {
-	c := &controls{dir: dir, configRoot: root, vergeRuntime: cfg.VergeRuntime, addresses: addresses, breaks: newBreakpoints(60 * time.Second)}
+	c := &controls{dir: dir, configRoot: root, vergeRuntime: cfg.VergeRuntime, addresses: addresses, noRuntimeFile: cfg.NoRuntimeFile, breaks: newBreakpoints(60 * time.Second)}
 	if err := os.MkdirAll(filepath.Join(dir, "mock"), 0700); err != nil {
 		return nil, err
 	}
@@ -109,11 +110,22 @@ func openControls(ctx context.Context, dir, root string, cfg Config, addresses [
 	if err := c.saveTokens(creds); err != nil {
 		return nil, err
 	}
+	if c.noRuntimeFile {
+		if err := os.Remove(filepath.Join(dir, "tokens.json")); err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+	}
 	return c, nil
 }
 
 func (c *controls) saveTokens(creds credentials) error {
-	if err := writeJSONFile(filepath.Join(c.dir, "tokens.json"), creds); err != nil {
+	var err error
+	if c.noRuntimeFile {
+		err = c.persistMCP(creds.MCP)
+	} else {
+		err = writeJSONFile(filepath.Join(c.dir, "tokens.json"), creds)
+	}
+	if err != nil {
 		return err
 	}
 	c.tokens.Store(&creds)
@@ -122,10 +134,17 @@ func (c *controls) saveTokens(creds credentials) error {
 
 func (c *controls) clearSessionTokens() error {
 	// Preserve the MCP credential independently of the desktop session.
-	if err := writeJSONFile(filepath.Join(c.dir, "mcp-token.json"), map[string]string{"mcp": c.tokens.Load().MCP}); err != nil {
+	if err := c.persistMCP(c.tokens.Load().MCP); err != nil {
 		return err
 	}
-	return os.Remove(filepath.Join(c.dir, "tokens.json"))
+	if err := os.Remove(filepath.Join(c.dir, "tokens.json")); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+func (c *controls) persistMCP(value string) error {
+	return writeJSONFile(filepath.Join(c.dir, "mcp-token.json"), map[string]string{"mcp": value})
 }
 
 var domainLabel = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)

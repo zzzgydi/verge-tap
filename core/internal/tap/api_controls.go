@@ -98,7 +98,7 @@ func (a *API) certificate(w http.ResponseWriter, r *http.Request) {
 			addresses = append(addresses, net.JoinHostPort(network.IP.String(), port))
 		}
 	}
-	writeJSON(w, map[string]any{"path": a.runtime.CACertPath, "proxy_addr": a.runtime.ProxyAddr, "lan_addrs": addresses, "lan_enabled": a.runtime.LANAddr != "", "lan_addr": a.runtime.LANAddr})
+	writeJSON(w, map[string]any{"path": a.runtime.CACertPath, "proxy_addr": a.runtime.ProxyAddr, "lan_addrs": addresses, "lan_enabled": a.runtime.LANAddr != "", "lan_addr": a.runtime.LANAddr, "cert_download_url": certDownloadURL})
 }
 
 func (a *API) certificatePEM(w http.ResponseWriter, r *http.Request) {
