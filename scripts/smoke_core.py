@@ -14,6 +14,7 @@ import time
 class Origin(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
         self.end_headers()
         self.wfile.write(b"tap-smoke")
 
@@ -66,6 +67,26 @@ def capture(ready):
     detail = request(api, f"/api/flows/{flow['id']}/body?side=response", token)
     if flow["path"] != "/smoke" or json.loads(detail)["data"] != "tap-smoke":
         raise RuntimeError("captured response mismatch")
+    if flow.get("timing", {}).get("first_body_byte_ms") is None:
+        raise RuntimeError("missing first body byte observation")
+    selection = {"id": flow["id"], "include_response_body": True}
+    response = json.loads(request(api, "/api/inspect", token, method="POST",
+                                  payload=json.dumps(selection).encode()))
+    if response["response_body"]["text"] != "tap-smoke" or "path" in response:
+        raise RuntimeError("unexpected inspection selection")
+    call = {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": {"name": "tap_inspect_flow", "arguments": selection}}
+    denied = json.loads(request(api, "/mcp", ready["mcp_token"], method="POST",
+                                payload=json.dumps(call).encode()))
+    if denied.get("error", {}).get("code") != -32003:
+        raise RuntimeError("metadata token permitted content inspection")
+    call["params"] = {"name": "tap_wait_events", "arguments": {
+        "flow_id": flow["id"], "until": "completed", "timeout_ms": 500}}
+    waited = json.loads(request(api, "/mcp", ready["mcp_token"], method="POST",
+                                payload=json.dumps(call).encode()))
+    snapshot = waited["result"]["structuredContent"]["flow_snapshot"]
+    if snapshot["capture_active"] or "path" in snapshot or snapshot["id"] != flow["id"]:
+        raise RuntimeError("unexpected wait snapshot")
     request(api, "/api/flows/clear", token, 204, "POST")
     if json.loads(request(api, "/api/flows", token))["flows"]:
         raise RuntimeError("flow was not cleared")

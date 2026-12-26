@@ -1,6 +1,6 @@
 # verge-tapd 独立内核
 
-独立内核可以直接运行，也可以由 Verge 等宿主管理。无需安装桌面端或 NSH。归档内含 [Sidecar 与 API 契约](tapd-api.md) 和 [运行状态协议](runtime.md)。
+独立内核可以直接运行，也可以由 Verge 等宿主管理。无需安装桌面端或 NSH。归档内含 [Sidecar 与 API 契约](tapd-api.md)、[运行状态协议](runtime.md) 和 [MCP 按需读取](mcp-inspect.md)。
 
 ## 安装与试用
 
@@ -23,3 +23,8 @@ curl --proxy http://127.0.0.1:8787 --cacert ./tap-data/ca-cert.pem https://examp
 只调试已获授权的流量。`--cacert` 仅对这次调用生效。默认监听回环地址。直接运行时可用 `--upstream auto` 发现 Verge，证书固定或双向 TLS 域名可用 `--bypass` 直通。
 
 按 Ctrl+C 停止，撤销测试客户端的代理设置。数据目录包含抓包正文、令牌和 CA 私钥，需保留在个人账户的私有目录中。清空抓包可调用 `POST /api/flows/clear`。若曾手动信任根证书，先移除信任，再按需删除测试数据目录。不要分享 `ca-identity.pem`、令牌文件或含凭证的就绪消息。
+
+
+## Agent 诊断
+
+用 `tap_list_flows` 获取摘要和提交位置，随后用 `tap_wait_events` 跟踪流。独立 MCP 令牌默认只能读取元数据。若要允许已授权客户端按需读取脱敏后的业务内容，在启动时加 `--mcp-allow-content`。这会对本实例全部已授权 MCP 客户端生效，包括持有旧令牌的客户端。切换授权对象时应先轮换令牌。宿主可以通过自身的读授权使用控制面 `/api/inspect`，无需向 Agent 提供控制面令牌。

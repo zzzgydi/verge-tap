@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "core"
 GO = os.getenv("GO") or "go"
 TARGETS = ("darwin-arm64", "linux-amd64", "linux-arm64", "windows-amd64")
-DOCS = ("LICENSE", "docs/tapd-api.md", "docs/runtime.md", "docs/core.md")
+DOCS = ("LICENSE", "docs/tapd-api.md", "docs/runtime.md", "docs/core.md", "docs/mcp-inspect.md")
 
 
 def archive_name(version, target):
