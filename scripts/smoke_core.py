@@ -1,9 +1,10 @@
 """Exercise a packaged verge-tapd against a loopback-only origin."""
 
 from http.client import HTTPConnection
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
 import json
 from pathlib import Path
+from socketserver import TCPServer
 import subprocess
 import tempfile
 import threading
@@ -42,11 +43,12 @@ def capture(ready):
         raise RuntimeError("MCP and Sidecar versions differ")
     if request(proxy, "http://tap.local/ca.pem") != Path(ready["ca_cert_path"]).read_bytes():
         raise RuntimeError("CA download mismatch")
-    with HTTPServer(("127.0.0.1", 0), Origin) as server:
+    # HTTPServer reverse-resolves the bind address, which can outlast the smoke timeout.
+    with TCPServer(("127.0.0.1", 0), Origin) as server:
         thread = threading.Thread(target=server.serve_forever, args=(0.05,))
         thread.start()
         try:
-            body = request(proxy, f"http://127.0.0.1:{server.server_port}/smoke")
+            body = request(proxy, f"http://127.0.0.1:{server.server_address[1]}/smoke")
             if body != b"tap-smoke":
                 raise RuntimeError("unexpected proxy response")
         finally:
