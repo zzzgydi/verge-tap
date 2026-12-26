@@ -103,6 +103,10 @@ func mcpTool(name, description string, fields map[string]string, required ...str
 }
 
 func (a *API) mcp(w http.ResponseWriter, r *http.Request) {
+	if a.control != nil && a.control.temporaryCapture {
+		http.Error(w, "standalone MCP is disabled in temporary capture mode", http.StatusForbidden)
+		return
+	}
 	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if media != "application/json" {
 		http.Error(w, "expected application/json", 415)

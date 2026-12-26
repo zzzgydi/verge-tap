@@ -43,6 +43,7 @@ type controls struct {
 	breaks                        *breakpoints
 	tokens                        atomic.Pointer[credentials]
 	noRuntimeFile                 bool
+	temporaryCapture              bool
 }
 
 type credentials struct {
@@ -62,14 +63,24 @@ func loadJSON(path string, into any) error {
 }
 
 func openControls(ctx context.Context, dir, root string, cfg Config, addresses []string) (*controls, error) {
-	c := &controls{dir: dir, configRoot: root, vergeRuntime: cfg.VergeRuntime, addresses: addresses, noRuntimeFile: cfg.NoRuntimeFile, breaks: newBreakpoints(60 * time.Second)}
+	c := &controls{
+		dir:              dir,
+		configRoot:       root,
+		vergeRuntime:     cfg.VergeRuntime,
+		addresses:        addresses,
+		noRuntimeFile:    cfg.NoRuntimeFile,
+		temporaryCapture: cfg.TemporaryCapture,
+		breaks:           newBreakpoints(60 * time.Second),
+	}
 	if err := os.MkdirAll(filepath.Join(dir, "mock"), 0700); err != nil {
 		return nil, err
 	}
-	s := Settings{UpstreamMode: "auto", BypassHosts: []string{}, MCPEnabled: true, StorageMB: 256, Theme: "light"}
+	s := Settings{UpstreamMode: "auto", BypassHosts: []string{}, MCPEnabled: !cfg.TemporaryCapture, StorageMB: 256, Theme: "light"}
 	path := filepath.Join(dir, "settings.json")
-	if err := loadJSON(path, &s); err != nil {
-		return nil, err
+	if !cfg.TemporaryCapture {
+		if err := loadJSON(path, &s); err != nil {
+			return nil, err
+		}
 	}
 	switch cfg.Upstream {
 	case "":
@@ -90,27 +101,32 @@ func openControls(ctx context.Context, dir, root string, cfg Config, addresses [
 	}
 	c.settings.Store(state)
 	data := Rules{Groups: []RuleGroup{}, Values: map[string]string{}, Breakpoints: []Breakpoint{}}
-	if err := loadJSON(filepath.Join(dir, "rules.json"), &data); err != nil {
-		return nil, err
+	if !cfg.TemporaryCapture {
+		if err := loadJSON(filepath.Join(dir, "rules.json"), &data); err != nil {
+			return nil, err
+		}
 	}
 	rules, err := compileRules(data)
 	if err != nil {
 		return nil, err
 	}
 	c.rules.Store(rules)
-	creds := credentials{UI: token(), MCP: token()}
-	// The live session file takes precedence, including after a crash or a CLI run.
-	if err := loadJSON(filepath.Join(dir, "mcp-token.json"), &creds); err != nil {
-		return nil, err
+	creds := credentials{UI: token()}
+	if !cfg.TemporaryCapture {
+		creds.MCP = token()
+		// The live session file takes precedence, including after a crash or a CLI run.
+		if err := loadJSON(filepath.Join(dir, "mcp-token.json"), &creds); err != nil {
+			return nil, err
+		}
+		if err := loadJSON(filepath.Join(dir, "tokens.json"), &creds); err != nil {
+			return nil, err
+		}
+		creds.UI = token()
 	}
-	if err := loadJSON(filepath.Join(dir, "tokens.json"), &creds); err != nil {
-		return nil, err
-	}
-	creds.UI = token()
 	if err := c.saveTokens(creds); err != nil {
 		return nil, err
 	}
-	if c.noRuntimeFile {
+	if c.noRuntimeFile && !c.temporaryCapture {
 		if err := os.Remove(filepath.Join(dir, "tokens.json")); err != nil && !os.IsNotExist(err) {
 			return nil, err
 		}
@@ -119,6 +135,16 @@ func openControls(ctx context.Context, dir, root string, cfg Config, addresses [
 }
 
 func (c *controls) saveTokens(creds credentials) error {
+	if c.temporaryCapture {
+		creds.MCP = ""
+		if !c.noRuntimeFile {
+			if err := writeJSONFile(filepath.Join(c.dir, "tokens.json"), creds); err != nil {
+				return err
+			}
+		}
+		c.tokens.Store(&creds)
+		return nil
+	}
 	var err error
 	if c.noRuntimeFile {
 		err = c.persistMCP(creds.MCP)
@@ -134,8 +160,10 @@ func (c *controls) saveTokens(creds credentials) error {
 
 func (c *controls) clearSessionTokens() error {
 	// Preserve the MCP credential independently of the desktop session.
-	if err := c.persistMCP(c.tokens.Load().MCP); err != nil {
-		return err
+	if !c.temporaryCapture {
+		if err := c.persistMCP(c.tokens.Load().MCP); err != nil {
+			return err
+		}
 	}
 	if err := os.Remove(filepath.Join(c.dir, "tokens.json")); err != nil && !os.IsNotExist(err) {
 		return err
@@ -175,6 +203,9 @@ func normalizeBypass(values []string) ([]string, error) {
 }
 
 func (c *controls) resolve(ctx context.Context, s Settings) (*settingsState, error) {
+	if c.temporaryCapture && s.MCPEnabled {
+		return nil, errors.New("standalone MCP is disabled in temporary capture mode")
+	}
 	if s.StorageMB < 16 || s.StorageMB > 10240 {
 		return nil, errors.New("storage limit must be 16–10240 MB")
 	}

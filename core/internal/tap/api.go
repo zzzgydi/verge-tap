@@ -64,7 +64,7 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		expected = creds.UI
 		if r.URL.Path == "/mcp" {
 			expected = creds.MCP
-			if !a.control.settings.Load().MCPEnabled {
+			if a.control.temporaryCapture || !a.control.settings.Load().MCPEnabled {
 				expected = ""
 			}
 		}
@@ -95,22 +95,25 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 	}
 	runtime := a.runtime
 	paused := false
+	temporaryCapture := false
 	if a.control != nil {
 		runtime = a.control.runtime(runtime)
 		paused = a.control.settings.Load().Paused
+		temporaryCapture = a.control.temporaryCapture
 	}
 	writeJSON(w, struct {
 		Runtime
-		Diagnostics     bool     `json:"diagnostics"`
-		CertDownloadURL string   `json:"cert_download_url"`
-		Paused          bool     `json:"paused"`
-		Running         bool     `json:"running"`
-		Count           int64    `json:"capture_count"`
-		Seq             int64    `json:"commit_seq"`
-		Dropped         int64    `json:"dropped_flows"`
-		Errors          int64    `json:"storage_errors"`
-		Checkpoint      *Metrics `json:"checkpoint"`
-	}{runtime, true, certDownloadURL, paused, true, count, seq, a.store.dropped.Load(), a.store.errors.Load(), a.store.metrics.Load()})
+		Diagnostics      bool     `json:"diagnostics"`
+		TemporaryCapture bool     `json:"temporary_capture"`
+		CertDownloadURL  string   `json:"cert_download_url"`
+		Paused           bool     `json:"paused"`
+		Running          bool     `json:"running"`
+		Count            int64    `json:"capture_count"`
+		Seq              int64    `json:"commit_seq"`
+		Dropped          int64    `json:"dropped_flows"`
+		Errors           int64    `json:"storage_errors"`
+		Checkpoint       *Metrics `json:"checkpoint"`
+	}{runtime, true, temporaryCapture, certDownloadURL, paused, true, count, seq, a.store.dropped.Load(), a.store.errors.Load(), a.store.metrics.Load()})
 }
 
 func queryInt(r *http.Request, key string, fallback, minValue, maxValue int64) (int64, error) {

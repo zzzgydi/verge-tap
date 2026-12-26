@@ -33,15 +33,16 @@ type Runtime struct {
 }
 
 type readyMessage struct {
-	Type       string `json:"type"`
-	Version    string `json:"version"`
-	PID        int    `json:"pid"`
-	ProxyAddr  string `json:"proxy_addr"`
-	APIAddr    string `json:"api_addr"`
-	CACertPath string `json:"ca_cert_path"`
-	UIToken    string `json:"ui_token"`
-	MCPToken   string `json:"mcp_token"`
-	Upstream   string `json:"upstream"`
+	Type             string `json:"type"`
+	Version          string `json:"version"`
+	PID              int    `json:"pid"`
+	ProxyAddr        string `json:"proxy_addr"`
+	APIAddr          string `json:"api_addr"`
+	CACertPath       string `json:"ca_cert_path"`
+	UIToken          string `json:"ui_token"`
+	MCPToken         string `json:"mcp_token"`
+	Upstream         string `json:"upstream"`
+	TemporaryCapture bool   `json:"temporary_capture,omitempty"`
 }
 
 type Config struct {
@@ -54,6 +55,7 @@ type Config struct {
 	LANHost            string
 	AppManaged         bool
 	NoRuntimeFile      bool
+	TemporaryCapture   bool
 	ParentPID          int
 	ExitOnEOF          io.ReadCloser
 	ReadyJSON          io.Writer
@@ -216,6 +218,9 @@ func discoverVerge(ctx context.Context, root, override string, addresses ...stri
 }
 
 func Run(ctx context.Context, cfg Config) (runErr error) {
+	if cfg.TemporaryCapture && cfg.LANHost != "" {
+		return errors.New("--lan-host cannot be used with --temporary-capture")
+	}
 	ctx, cancelHost := context.WithCancel(ctx)
 	defer cancelHost()
 	if cfg.ParentPID != 0 {
@@ -294,7 +299,20 @@ func Run(ctx context.Context, cfg Config) (runErr error) {
 		// An explicit data directory still works without a user profile.
 		log.Printf("skipping default Verge directory discovery: %v", err)
 	}
-	control, err := openControls(ctx, dir, configRoot, cfg, addresses)
+	workDir := dir
+	if cfg.TemporaryCapture {
+		sessionDir, err := os.MkdirTemp(dir, ".temporary-capture-*")
+		if err != nil {
+			return err
+		}
+		workDir = sessionDir
+		defer func() {
+			if err := os.RemoveAll(sessionDir); err != nil {
+				runErr = errors.Join(runErr, err)
+			}
+		}()
+	}
+	control, err := openControls(ctx, workDir, configRoot, cfg, addresses)
 	if err != nil {
 		return err
 	}
@@ -305,16 +323,18 @@ func Run(ctx context.Context, cfg Config) (runErr error) {
 	if err != nil {
 		return err
 	}
-	store, err := OpenStore(dir)
+	store, err := OpenStore(workDir)
 	if err != nil {
 		return err
 	}
 	defer func() { runErr = errors.Join(runErr, store.Close()) }()
 	runtime := control.runtime(Runtime{PID: os.Getpid(), ProxyAddr: addresses[0], APIAddr: addresses[1], CACertPath: ca.Path, LANAddr: lanAddr, StartedAt: time.Now().UTC().Format(time.RFC3339Nano)})
-	runtimePath := filepath.Join(dir, "runtime.json")
+	runtimePath := filepath.Join(workDir, "runtime.json")
 	if cfg.NoRuntimeFile {
-		if err := os.Remove(runtimePath); err != nil && !os.IsNotExist(err) {
-			return err
+		if !cfg.TemporaryCapture {
+			if err := os.Remove(runtimePath); err != nil && !os.IsNotExist(err) {
+				return err
+			}
 		}
 	} else {
 		if err := writeJSONFile(runtimePath, runtime); err != nil {
@@ -333,8 +353,7 @@ func Run(ctx context.Context, cfg Config) (runErr error) {
 	proxy.control = control
 	store.diskLimit.Store(control.settings.Load().StorageMB << 20)
 	api := NewAPI(store, runtime, "", "")
-	api.control, api.proxy, api.version = control, proxy, cfg.Version
-	api.mcpAllowContent = cfg.MCPAllowContent
+	api.control, api.proxy, api.version, api.mcpAllowContent = control, proxy, cfg.Version, cfg.MCPAllowContent && !cfg.TemporaryCapture
 	api.registerControls()
 	lifetime, cancel := context.WithCancel(context.Background())
 	base := func(net.Listener) context.Context { return lifetime }
@@ -366,7 +385,7 @@ func Run(ctx context.Context, cfg Config) (runErr error) {
 		runErr = json.NewEncoder(cfg.ReadyJSON).Encode(readyMessage{
 			Type: "ready", Version: cfg.Version, PID: runtime.PID, ProxyAddr: runtime.ProxyAddr,
 			APIAddr: runtime.APIAddr, CACertPath: runtime.CACertPath, UIToken: creds.UI,
-			MCPToken: creds.MCP, Upstream: runtime.Upstream,
+			MCPToken: creds.MCP, Upstream: runtime.Upstream, TemporaryCapture: cfg.TemporaryCapture,
 		})
 	}
 	if runErr == nil {

@@ -297,4 +297,118 @@ func TestSidecarStartupErrorsAndRecovery(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("temporary capture CLI rejects LAN and isolates temp data", func(t *testing.T) {
+		dir := t.TempDir()
+		const savedSettings = "{\"upstream_mode\":\"direct\",\"upstream_url\":\"\",\"bypass_hosts\":[\"keep.invalid\"],\"paused\":true,\"mcp_enabled\":true,\"storage_mb\":64,\"theme\":\"dark\"}\n"
+		const savedRules = "{\"groups\":[{\"id\":\"g1\",\"name\":\"keep\",\"enabled\":true,\"source\":\"/keep statusCode://418\"}],\"values\":{},\"breakpoints\":[]}\n"
+		const savedRuntime = "{\"pid\":424242,\"proxy_addr\":\"127.0.0.1:1\"}\n"
+		const savedMCP = "{\"mcp\":\"2222222222222222222222222222222222222222222222222222222222222222\"}\n"
+		for name, content := range map[string]string{
+			"settings.json":  savedSettings,
+			"rules.json":     savedRules,
+			"runtime.json":   savedRuntime,
+			"mcp-token.json": savedMCP,
+		} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		lanCmd := helper(ctx, "--data-dir", dir, "--temporary-capture", "--lan-host", "192.168.1.2", "--ready-json", "--proxy-addr", "127.0.0.1:0", "--api-addr", "127.0.0.1:0", "--upstream", "direct")
+		expectStartupFailure(t, lanCmd, 1)
+
+		cmd := helper(ctx, "--data-dir", dir, "--temporary-capture", "--no-runtime-file", "--ready-json", "--proxy-addr", "127.0.0.1:0", "--api-addr", "127.0.0.1:0", "--upstream", "direct", "--exit-on-stdin-eof")
+		var logs bytes.Buffer
+		cmd.Stderr = &logs
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+		line, err := bufio.NewReader(stdout).ReadBytes('\n')
+		if err != nil {
+			t.Fatalf("temporary ready line: %v (%s)", err, logs.String())
+		}
+		var ready struct {
+			Type             string `json:"type"`
+			APIAddr          string `json:"api_addr"`
+			CACertPath       string `json:"ca_cert_path"`
+			UIToken          string `json:"ui_token"`
+			MCPToken         string `json:"mcp_token"`
+			TemporaryCapture bool   `json:"temporary_capture"`
+		}
+		if err := json.Unmarshal(line, &ready); err != nil {
+			t.Fatal(err)
+		}
+		if ready.Type != "ready" || !ready.TemporaryCapture || len(ready.UIToken) != 64 || ready.MCPToken != "" || ready.CACertPath != filepath.Join(dir, "ca-cert.pem") {
+			t.Fatalf("unexpected temporary ready message: %+v", ready)
+		}
+
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+ready.APIAddr+"/api/status", nil)
+		req.Header.Set("X-Tap-Token", ready.UIToken)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var status struct {
+			TemporaryCapture bool `json:"temporary_capture"`
+			Paused           bool `json:"paused"`
+		}
+		if err := json.NewDecoder(res.Body).Decode(&status); err != nil {
+			res.Body.Close()
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK || !status.TemporaryCapture || status.Paused {
+			t.Fatalf("unexpected temporary CLI status: code=%d %+v", res.StatusCode, status)
+		}
+
+		mcpReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+ready.APIAddr+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+		mcpReq.Header.Set("Content-Type", "application/json")
+		mcpReq.Header.Set("X-Tap-Token", "2222222222222222222222222222222222222222222222222222222222222222")
+		mcpRes, err := http.DefaultClient.Do(mcpReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mcpRes.Body.Close()
+		if mcpRes.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("expected 401 on /mcp in temporary mode, got %d", mcpRes.StatusCode)
+		}
+
+		if err := stdin.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("temporary CLI exit: %v (%s)", err, logs.String())
+		}
+
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), ".temporary-capture-") {
+				t.Fatalf("temporary subdir left behind: %s", e.Name())
+			}
+		}
+		for name, want := range map[string]string{
+			"settings.json":  savedSettings,
+			"rules.json":     savedRules,
+			"runtime.json":   savedRuntime,
+			"mcp-token.json": savedMCP,
+		} {
+			got, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil || string(got) != want {
+				t.Fatalf("persistent file %s changed: err=%v got=%q", name, err, got)
+			}
+		}
+	})
 }

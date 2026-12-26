@@ -77,6 +77,10 @@ func (a *API) updateSettings(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) rotateToken(w http.ResponseWriter, r *http.Request) {
 	c := a.control
+	if c.temporaryCapture {
+		http.Error(w, "standalone MCP is disabled in temporary capture mode", http.StatusForbidden)
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	creds := *c.tokens.Load()
@@ -90,12 +94,16 @@ func (a *API) rotateToken(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) certificate(w http.ResponseWriter, r *http.Request) {
 	var addresses []string
-	_, port, _ := net.SplitHostPort(a.runtime.ProxyAddr)
-	nets, _ := net.InterfaceAddrs()
-	for _, addr := range nets {
-		network, ok := addr.(*net.IPNet)
-		if ok && network.IP.To4() != nil && network.IP.IsPrivate() && !network.IP.IsLoopback() {
-			addresses = append(addresses, net.JoinHostPort(network.IP.String(), port))
+	if a.control != nil && a.control.temporaryCapture {
+		addresses = []string{}
+	} else {
+		_, port, _ := net.SplitHostPort(a.runtime.ProxyAddr)
+		nets, _ := net.InterfaceAddrs()
+		for _, addr := range nets {
+			network, ok := addr.(*net.IPNet)
+			if ok && network.IP.To4() != nil && network.IP.IsPrivate() && !network.IP.IsLoopback() {
+				addresses = append(addresses, net.JoinHostPort(network.IP.String(), port))
+			}
 		}
 	}
 	writeJSON(w, map[string]any{"path": a.runtime.CACertPath, "proxy_addr": a.runtime.ProxyAddr, "lan_addrs": addresses, "lan_enabled": a.runtime.LANAddr != "", "lan_addr": a.runtime.LANAddr, "cert_download_url": certDownloadURL})

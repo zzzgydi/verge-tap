@@ -36,6 +36,7 @@ func main() {
 	showVersion := flag.Bool("version", false, "print the release version and exit")
 	flag.BoolVar(&cfg.AppManaged, "app-managed", false, "remove session credentials on shutdown when launched by Verge Tap.app")
 	flag.BoolVar(&cfg.MCPAllowContent, "mcp-allow-content", false, "allow redacted content inspection via tap_inspect_flow on POST /mcp")
+	flag.BoolVar(&cfg.TemporaryCapture, "temporary-capture", false, "run an isolated temporary capture session under --data-dir without touching persistent data")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("verge-tapd " + version)
