@@ -25,7 +25,22 @@ export type Detail = Flow & {
   request_trailers?: Headers;
   response_trailers?: Headers;
   upstream_protocol?: string;
-  headers_ms: number;
+  capture_active?: boolean;
+  headers_ms?: number;
+  timing?: {
+    upstream_headers_at_ms?: number;
+    first_body_byte_ms?: number;
+    first_downstream_write_at_ms?: number;
+    first_downstream_flush_at_ms?: number;
+    rule_delay_ms?: number;
+    end_reason?: string;
+  };
+  stream_progress?: {
+    first_sse_event_ms?: number;
+    first_sse_comment_ms?: number;
+    last_activity_ms?: number;
+    sse_comment_count?: number;
+  };
   error?: string;
   request_body: { captured_size: number; truncated: boolean };
   sse_events?: { offset_ms: number; event: string; id?: string; data: string }[];

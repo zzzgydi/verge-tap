@@ -122,7 +122,7 @@ export function SettingsPage(props: {
         </SettingRow>
         <SettingRow title="独立只读令牌" detail="重置后，已配置的客户端需要更新令牌。"><Action label="复制令牌" icon="copy" onPress={() => props.copy(current.mcp_token)} /><Action label="重置令牌" icon="rotate-cw" danger disabled={props.busy} onPress={() => dialog.set("rotate")} /></SettingRow>
         <SettingRow title="接入配置" detail={"http://" + current.runtime.api_addr + "/mcp"} mono>{["Claude Code", "Codex", "Cursor"].map(tool => <Action label={tool} icon="copy" onPress={() => copyMCP(tool)} />)}</SettingRow>
-        <SettingRow title="敏感信息" detail="只返回经过筛选的请求元数据。请求路径、查询参数、正文、认证字段和 Cookie 不对 MCP 开放。" />
+        <SettingRow title="敏感信息" detail="默认只返回元数据。若内核启动时开启 --mcp-allow-content，已授权客户端可按流读取脱敏后的业务内容。" />
       </>;
       case "外观": return <SettingRow title="主题"><Segments>{([["light", "浅色"], ["dark", "深色"]] as const).map(([id, label]) => <Action label={label} segment active={current.theme === id} disabled={props.busy} onPress={() => save({ theme: id })} />)}</Segments></SettingRow>;
     }

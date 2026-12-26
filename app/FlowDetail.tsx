@@ -45,6 +45,22 @@ function delta(raw: string) {
   } catch { return raw.trimStart().startsWith("{") ? "" : raw; }
 }
 
+function observations(flow: Detail) {
+  const times: [string, number | undefined][] = [
+    ["上游响应头", flow.timing?.upstream_headers_at_ms],
+    ["响应头就绪", flow.headers_ms],
+    ["规则延迟", flow.timing?.rule_delay_ms],
+    ["上游正文首字节", flow.timing?.first_body_byte_ms],
+    ["首次写入下游", flow.timing?.first_downstream_write_at_ms],
+    ["首次刷新下游", flow.timing?.first_downstream_flush_at_ms],
+    ["首条 SSE 注释", flow.stream_progress?.first_sse_comment_ms],
+    ["首个 SSE 事件", flow.stream_progress?.first_sse_event_ms],
+    ["最近进展", flow.stream_progress?.last_activity_ms],
+    ["总耗时", flow.capture_active ? undefined : flow.duration_ms],
+  ];
+  return times.filter((entry): entry is [string, number] => entry[1] !== undefined);
+}
+
 export function FlowDetail(props: { api?: Client; flow?: Detail; selected?: number; onReplay: (flow: Detail) => void }) {
   const tab = signal<Tab>("概览");
   const offset = signal(0);
@@ -103,7 +119,9 @@ export function FlowDetail(props: { api?: Client; flow?: Detail; selected?: numb
         <Text class="text-sm font-semibold">{flow.method} {flow.scheme}://{flow.host}{flow.path}</Text>
         <Text class={caption}>{flow.protocol}{flow.upstream_protocol ? " → " + flow.upstream_protocol : ""}</Text>
         <View class="flex-row gap-3 flex-wrap">
-          {[["收到响应头", flow.headers_ms], ["响应体传输", Math.max(0, flow.duration_ms - flow.headers_ms)], ["总耗时", flow.duration_ms]].map(([label, value]) => <View class="rounded-lg bg-tap-well border border-border p-2 gap-1"><Text class={caption}>{label}</Text><Text class="font-mono text-sm">{value} ms</Text></View>)}
+          {flow.capture_active && <Text class={caption}>采集中</Text>}
+          {flow.is_sse && flow.stream_progress && <Text class={caption}>SSE 注释 {flow.stream_progress.sse_comment_count ?? 0} 条</Text>}
+          {observations(flow).map(([label, value]) => <View class="rounded-lg bg-tap-well border border-border p-2 gap-1"><Text class={caption}>{label}</Text><Text class="font-mono text-sm">{value} ms</Text></View>)}
         </View>
         <Text class={caption}>请求 <Text class={numeric}>{bytes(flow.req_size)}</Text>　响应 <Text class={numeric}>{bytes(flow.res_size)}</Text>　<Text class={numeric}>{new Date(flow.created_at).toLocaleTimeString()}</Text></Text>
         {Boolean(flow.error) && <Text class="text-tap-danger">{flow.error}</Text>}
