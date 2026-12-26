@@ -2,6 +2,7 @@ package tap
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -40,7 +41,7 @@ type Proxy struct {
 
 func NewProxy(ca *CA, store *Store, upstream *url.URL, bypass []string, roots *x509.CertPool) *Proxy {
 	p := &Proxy{ca: ca, store: store, upstream: upstream, bypass: bypass, connections: make(map[io.Closer]struct{}), dialer: net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}}
-	p.transport = &http.Transport{DialContext: p.dialer.DialContext, ForceAttemptHTTP2: true, DisableCompression: true, MaxIdleConns: 128, MaxIdleConnsPerHost: 16, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ExpectContinueTimeout: time.Second, ResponseHeaderTimeout: 60 * time.Second, TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}
+	p.transport = &http.Transport{DialContext: p.dialer.DialContext, ForceAttemptHTTP2: true, DisableCompression: true, MaxIdleConns: 128, MaxIdleConnsPerHost: 16, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ExpectContinueTimeout: time.Second, ResponseHeaderTimeout: 60 * time.Second, TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}, GetProxyConnectHeader: proxyConnectHeader, OnProxyConnectResponse: proxyConnectResponse}
 	p.transport.Proxy = p.proxyFor
 	p.upgrades = p.transport.Clone()
 	p.upgrades.ForceAttemptHTTP2 = false
@@ -156,7 +157,7 @@ func (p *Proxy) isBypass(host string) bool {
 
 type bufferedConn struct {
 	net.Conn
-	reader *bufio.Reader
+	reader io.Reader
 }
 
 func (c *bufferedConn) Read(b []byte) (int, error) { return c.reader.Read(b) }
@@ -225,7 +226,18 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 	if err = buf.Flush(); err != nil {
 		return
 	}
-	client := &bufferedConn{conn, buf.Reader}
+	// After hijacking, retain only the bytes already buffered by net/http.
+	// Its request reader can cancel the outer CONNECT context on a read
+	// deadline during HTTP/1 keep-alive, aborting the next inner request.
+	var prefix io.Reader = conn
+	if n := buf.Reader.Buffered(); n > 0 {
+		pre := make([]byte, n)
+		if _, err := io.ReadFull(buf.Reader, pre); err != nil {
+			return
+		}
+		prefix = io.MultiReader(bytes.NewReader(pre), conn)
+	}
+	client := &bufferedConn{conn, prefix}
 	if bypass {
 		tunnel(client, remote)
 		return
@@ -457,8 +469,11 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme s
 		c.result = result
 	}
 	var flow *Flow
+	var tracker *timingTracker
 	if c != nil {
+		started = c.start
 		flow = &c.flow
+		tracker = newTimingTracker(c.start)
 	}
 	var body *requestCapture
 	finish := func() {
@@ -468,11 +483,15 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme s
 				flow.RequestTrailers = trailers
 			}
 		}
+		if tracker != nil {
+			c.setTiming(tracker.snapshot())
+		}
 		p.store.Finish(c)
 		c = nil
 	}
 	defer finish()
-	if err := p.applyRequest(out, plan, flow, http.NewResponseController(w).SetReadDeadline); err != nil {
+	if err := p.applyRequest(out, plan, flow, http.NewResponseController(w).SetReadDeadline, tracker); err != nil {
+		tracker.markEnd(classifyRequestError(err, r.Context()))
 		forwardError(w, flow, err)
 		return
 	}
@@ -503,17 +522,47 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme s
 	var res *http.Response
 	var err error
 	if plan.file != nil {
+		tracker.markLocalMock()
 		res, err = p.mockFile(*plan.file)
+		if err != nil {
+			tracker.markEnd(endReasonLocalError)
+			forwardError(w, flow, err)
+			return
+		}
 	} else {
+		if tracker != nil {
+			proxyURL, _ := p.proxyFor(out)
+			tracker.beginRoundTrip(proxyURL, out.URL.Scheme)
+			out = out.WithContext(tracker.withContext(out.Context()))
+		}
 		res, err = transport.RoundTrip(out)
-	}
-	if err != nil {
-		forwardError(w, flow, err)
-		return
+		tracker.finishRoundTrip(err)
+		if err != nil {
+			tracker.markEnd(classifyRoundTripError(err, r.Context()))
+			forwardError(w, flow, err)
+			return
+		}
 	}
 	defer func() { res.Body.Close() }()
 	if !upgrade || res.StatusCode != http.StatusSwitchingProtocols {
-		if err := p.applyResponse(out, res, plan); err != nil {
+		var upstreamBody *upstreamBodyTracker
+		if tracker != nil && plan.file == nil && res.Body != nil && res.Body != http.NoBody {
+			upstreamBody = &upstreamBodyTracker{
+				ReadCloser: res.Body,
+				onFirstByte: func() {
+					if tracker.markFirstBodyByte() {
+						c.setTiming(tracker.snapshot())
+					}
+				},
+			}
+			res.Body = upstreamBody
+		}
+		if err := p.applyResponse(out, res, plan, tracker, upstreamBody); err != nil {
+			if upstreamBody.didRead() {
+				tracker.markBodyEnd(classifyResponseRuleError(err, r.Context()))
+			} else {
+				tracker.markEnd(classifyResponseRuleError(err, r.Context()))
+			}
 			forwardError(w, flow, err)
 			return
 		}
@@ -523,12 +572,13 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme s
 		flow.Status = res.StatusCode
 		flow.UpstreamProtocol = res.Proto
 		flow.ContentType = res.Header.Get("Content-Type")
-		flow.HeadersMS = time.Since(started).Milliseconds()
+		headersMS := time.Since(started).Milliseconds()
+		flow.HeadersMS = &headersMS
 		flow.IsSSE = isSSE
 		flow.ResponseHeaders = res.Header.Clone()
 	}
 	if upgrade && res.StatusCode == http.StatusSwitchingProtocols {
-		p.websocket(w, res, c)
+		p.websocket(w, res, c, tracker)
 		return
 	}
 	cleanHeaders(res.Header)
@@ -543,31 +593,56 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme s
 	}
 	w.WriteHeader(res.StatusCode)
 	if r.Method == http.MethodHead || out.Method == http.MethodHead || res.StatusCode == http.StatusNoContent || res.StatusCode == http.StatusNotModified {
+		tracker.markEnd(endReasonCompleted)
+		if tracker != nil {
+			c.setTiming(tracker.snapshot())
+		}
 		return
 	}
 	controller := http.NewResponseController(w)
-	if isSSE {
+	streaming := isSSE || isStreamingResponse(res)
+	if streaming {
 		_ = controller.Flush()
 	}
+	if tracker != nil {
+		c.setTiming(tracker.snapshot())
+	}
 	var live *liveCapture
-	if isSSE && c != nil {
+	if c != nil && streaming {
 		live = p.store.startLive(c, strings.Join(res.Header.Values("Content-Encoding"), ","))
 	}
 	buf := make([]byte, chunkSize)
+
 	for {
 		n, readErr := res.Body.Read(buf)
 		if n > 0 {
 			sent, writeErr := w.Write(buf[:n])
-			if isSSE && writeErr == nil {
-				writeErr = controller.Flush()
+			if writeErr == nil && sent > 0 {
+				if tracker.markFirstDownstreamWrite() {
+					c.setTiming(tracker.snapshot())
+				}
+				if streaming {
+					flushErr := controller.Flush()
+					if flushErr == nil {
+						if tracker.markFirstDownstreamFlush() {
+							c.setTiming(tracker.snapshot())
+						}
+					} else if !errors.Is(flushErr, http.ErrNotSupported) {
+						writeErr = flushErr
+					}
+				}
 			}
 			p.store.Add(c, 1, buf[:sent])
-			if live != nil {
+			if live != nil && isSSE {
 				live.input[0].observe(buf[:sent])
 			}
 			if writeErr != nil {
 				if flow != nil {
 					flow.Error = writeErr.Error()
+				}
+				tracker.markBodyEnd(classifyDownstreamWriteError(writeErr))
+				if tracker != nil {
+					c.setTiming(tracker.snapshot())
 				}
 				break
 			}
@@ -576,6 +651,10 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme s
 			if !errors.Is(readErr, io.EOF) {
 				if flow != nil {
 					flow.Error = readErr.Error()
+				}
+				tracker.markBodyEnd(classifyUpstreamReadError(readErr, r.Context()))
+				if tracker != nil {
+					c.setTiming(tracker.snapshot())
 				}
 				if result != nil {
 					return
@@ -588,29 +667,37 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, target, scheme s
 			if flow != nil {
 				flow.ResponseTrailers = res.Trailer.Clone()
 			}
+			tracker.markBodyEnd(endReasonCompleted)
+			if tracker != nil {
+				c.setTiming(tracker.snapshot())
+			}
 			break
 		}
 	}
 }
 
-func (p *Proxy) websocket(w http.ResponseWriter, res *http.Response, c *capture) {
+func (p *Proxy) websocket(w http.ResponseWriter, res *http.Response, c *capture, tracker *timingTracker) {
 	upstream, ok := res.Body.(io.ReadWriteCloser)
 	if !ok || !strings.EqualFold(res.Header.Get("Upgrade"), "websocket") || !hasToken(res.Header.Values("Connection"), "upgrade") {
+		tracker.markEnd(endReasonUpstreamError)
 		http.Error(w, "invalid WebSocket upgrade", 502)
 		return
 	}
 	if !p.track(upstream) {
+		tracker.markEnd(endReasonCanceled)
 		http.Error(w, "proxy shutting down", http.StatusServiceUnavailable)
 		return
 	}
 	defer p.untrack(upstream)
 	client, buf, err := http.NewResponseController(w).Hijack()
 	if err != nil {
+		tracker.markEnd(endReasonDownstreamWriteError)
 		http.Error(w, "WebSocket upgrade requires HTTP/1.1", 502)
 		return
 	}
 	defer client.Close()
 	if !p.track(client) {
+		tracker.markEnd(endReasonCanceled)
 		return
 	}
 	defer p.untrack(client)
@@ -619,21 +706,28 @@ func (p *Proxy) websocket(w http.ResponseWriter, res *http.Response, c *capture)
 	res.Header.Set("Connection", "Upgrade")
 	res.Header.Set("Upgrade", "websocket")
 	if _, err := buf.WriteString("HTTP/1.1 101 Switching Protocols\r\n"); err != nil {
+		tracker.markEnd(classifyDownstreamWriteError(err))
 		return
 	}
 	if err := res.Header.Write(buf); err != nil {
+		tracker.markEnd(classifyDownstreamWriteError(err))
 		return
 	}
 	if _, err := buf.WriteString("\r\n"); err != nil {
+		tracker.markEnd(classifyDownstreamWriteError(err))
 		return
 	}
 	if err := buf.Flush(); err != nil {
+		tracker.markEnd(classifyDownstreamWriteError(err))
 		return
 	}
 	var send, recv io.Writer = upstream, client
 	if c != nil {
 		c.flow.Protocol += " / WebSocket"
 		c.flow.IsWebSocket = true
+		if tracker != nil {
+			c.setTiming(tracker.snapshot())
+		}
 		live := p.store.startLive(c, "")
 		send, recv = observedWriter{send, live.input[0]}, observedWriter{recv, live.input[1]}
 	}
@@ -648,4 +742,5 @@ func (p *Proxy) websocket(w http.ResponseWriter, res *http.Response, c *capture)
 	client.Close()
 	upstream.Close()
 	<-done
+	tracker.markBodyEnd(endReasonCompleted)
 }

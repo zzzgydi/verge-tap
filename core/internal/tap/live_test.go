@@ -155,6 +155,9 @@ func TestFinalCommitPersistentFailureCleansUpLiveRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, high, reset, err := s.updates(t.Context(), id, filters{}); err != nil || !reset || high <= id {
+		t.Fatalf("stale cursor after failed commit %d %v %v", high, reset, err)
+	}
 	if flow.Active || flow.Error != "capture finalization failed" {
 		t.Fatalf("expected failed live row to be finalized inactive, got active=%v error=%q", flow.Active, flow.Error)
 	}
@@ -276,6 +279,9 @@ func TestOpenStoreCrashRecovery(t *testing.T) {
 	recovered, _, err := reopened.get(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, high, reset, err := reopened.updates(t.Context(), id, filters{}); err != nil || !reset || high <= id {
+		t.Fatalf("stale cursor after restart %d %v %v", high, reset, err)
 	}
 	if recovered.Active {
 		t.Fatal("reopened store kept crashed flow capture_active=true")

@@ -33,24 +33,30 @@ const (
 var finalCommitBackoffs = []time.Duration{50 * time.Millisecond, 150 * time.Millisecond, 300 * time.Millisecond}
 
 type Summary struct {
-	ID           int64     `json:"id"`
-	Seq          int64     `json:"commit_seq"`
-	Method       string    `json:"method"`
-	Scheme       string    `json:"scheme"`
-	Host         string    `json:"host"`
-	Path         string    `json:"path"`
-	Status       int       `json:"status"`
-	Protocol     string    `json:"protocol"`
-	ContentType  string    `json:"content_type"`
-	ReqSize      int64     `json:"req_size"`
-	ResSize      int64     `json:"res_size"`
-	Duration     int64     `json:"duration_ms"`
-	IsWebSocket  bool      `json:"is_websocket"`
-	WSFrameCount int64     `json:"ws_frame_count"`
-	IsSSE        bool      `json:"is_sse"`
-	SSECount     int64     `json:"sse_event_count"`
-	MatchedRules []RuleHit `json:"matched_rules,omitempty"`
-	Created      string    `json:"created_at"`
+	Timing         *FlowTiming     `json:"timing,omitempty"`
+	StreamProgress *StreamProgress `json:"stream_progress,omitempty"`
+	WSTruncated    bool            `json:"ws_truncated"`
+	SSETruncated   bool            `json:"sse_truncated"`
+	HeadersMS      *int64          `json:"headers_ms,omitempty"`
+	Active         bool            `json:"capture_active"`
+	ID             int64           `json:"id"`
+	Seq            int64           `json:"commit_seq"`
+	Method         string          `json:"method"`
+	Scheme         string          `json:"scheme"`
+	Host           string          `json:"host"`
+	Path           string          `json:"path"`
+	Status         int             `json:"status"`
+	Protocol       string          `json:"protocol"`
+	ContentType    string          `json:"content_type"`
+	ReqSize        int64           `json:"req_size"`
+	ResSize        int64           `json:"res_size"`
+	Duration       int64           `json:"duration_ms"`
+	IsWebSocket    bool            `json:"is_websocket"`
+	WSFrameCount   int64           `json:"ws_frame_count"`
+	IsSSE          bool            `json:"is_sse"`
+	SSECount       int64           `json:"sse_event_count"`
+	MatchedRules   []RuleHit       `json:"matched_rules,omitempty"`
+	Created        string          `json:"created_at"`
 }
 
 type SSEEvent struct {
@@ -73,17 +79,15 @@ type Flow struct {
 	RequestTrailers  http.Header `json:"request_trailers"`
 	ResponseTrailers http.Header `json:"response_trailers"`
 	UpstreamProtocol string      `json:"upstream_protocol,omitempty"`
-	HeadersMS        int64       `json:"headers_ms"`
 	Error            string      `json:"error,omitempty"`
-	SSETruncated     bool        `json:"sse_truncated"`
-	WSTruncated      bool        `json:"ws_truncated"`
-	Active           bool        `json:"capture_active"`
 	Events           []SSEEvent  `json:"sse_events"`
 	Request          BodyRef     `json:"request_body"`
 	Response         BodyRef     `json:"response_body"`
 }
 
 type capture struct {
+	timing       atomic.Pointer[FlowTiming]
+	lastActivity atomic.Int64
 	result       chan captureResult
 	flow         Flow
 	name         string
@@ -128,6 +132,7 @@ type Metrics struct {
 }
 
 type Store struct {
+	waiters     chan struct{}
 	db          *sql.DB
 	dir         string
 	queue       chan writeEvent
@@ -194,8 +199,12 @@ func OpenStore(dir string) (*Store, error) {
   flow_id INTEGER NOT NULL REFERENCES flows(seq) ON DELETE CASCADE, seq INTEGER NOT NULL,
   frame BLOB NOT NULL, PRIMARY KEY(flow_id, seq)
  );
- UPDATE flows SET detail=json_set(CAST(detail AS TEXT),'$.capture_active',json('false'))
- WHERE json_extract(detail,'$.capture_active')=1;
+ BEGIN;
+ UPDATE state SET seq=seq+1, cleared=seq+1 WHERE EXISTS(
+ SELECT 1 FROM flows WHERE json_extract(detail,'$.capture_active')=1 OR json_extract(summary,'$.capture_active')=1);
+ UPDATE flows SET summary=json_set(CAST(summary AS TEXT),'$.capture_active',json('false')), detail=json_set(CAST(detail AS TEXT),'$.capture_active',json('false'))
+ WHERE json_extract(detail,'$.capture_active')=1 OR json_extract(summary,'$.capture_active')=1;
+ COMMIT;
  UPDATE flows SET detail=json_set(CAST(detail AS TEXT),'$.is_websocket',json('true')),
   summary=json_set(CAST(summary AS TEXT),'$.is_websocket',json('true'))
  WHERE json_extract(summary,'$.is_websocket') IS NULL AND json_extract(summary,'$.protocol') LIKE '% / WebSocket';
@@ -209,7 +218,7 @@ func OpenStore(dir string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	s := &Store{db: db, dir: bodyDir, queue: make(chan writeEvent, 2*flowSlots+chunkSlots+liveQueueSlots), liveSlots: make(chan struct{}, liveQueueSlots), streamSlots: make(chan struct{}, streamChunkSlots), clear: make(chan clearRequest), chunks: make(chan struct{}, chunkSlots), active: make(chan struct{}, flowSlots), stop: make(chan struct{}), done: make(chan struct{}), notify: make(chan struct{}), liveRows: make(map[string]*capture)}
+	s := &Store{waiters: make(chan struct{}, 8), db: db, dir: bodyDir, queue: make(chan writeEvent, 2*flowSlots+chunkSlots+liveQueueSlots), liveSlots: make(chan struct{}, liveQueueSlots), streamSlots: make(chan struct{}, streamChunkSlots), clear: make(chan clearRequest), chunks: make(chan struct{}, chunkSlots), active: make(chan struct{}, flowSlots), stop: make(chan struct{}), done: make(chan struct{}), notify: make(chan struct{}), liveRows: make(map[string]*capture)}
 	s.metrics.Store(&Metrics{})
 	s.diskLimit.Store(diskLimit)
 	go s.run()
@@ -267,6 +276,9 @@ func (s *Store) Add(c *capture, side int, p []byte) {
 	if c == nil {
 		return
 	}
+	if side == 1 && len(p) > 0 {
+		c.lastActivity.Store(time.Since(c.start).Milliseconds() + 1)
+	}
 	state := &c.sides[side]
 	state.size.Add(int64(len(p)))
 	for len(p) > 0 && !state.cut.Load() {
@@ -292,6 +304,7 @@ func (s *Store) Finish(c *capture) {
 	}
 	c.flow.ReqSize = c.sides[0].size.Load()
 	c.flow.ResSize = c.sides[1].size.Load()
+	c.flow.Timing = c.timing.Load()
 	c.flow.Duration = time.Since(c.start).Milliseconds()
 	// Each admitted flow reserves room for a start and a completion message.
 	if c.live != nil {
@@ -381,21 +394,32 @@ func (s *Store) cleanupFailedLive(c *capture) {
 	if c.persisted.ID == 0 {
 		return
 	}
-	_, err := s.db.Exec(
-		`UPDATE flows SET detail=json_set(CAST(detail AS TEXT),'$.capture_active',json('false'),'$.error',CASE WHEN coalesce(json_extract(detail,'$.error'),'')='' THEN 'capture finalization failed' ELSE json_extract(detail,'$.error') END) WHERE seq=?`,
-		c.persisted.ID,
-	)
-	if err == nil {
-		s.signal()
-		return
+	// The insert into flow_updates itself may have failed. Invalidate cursors
+	// atomically with recovery, so clients re-read the authoritative snapshot.
+	const finalize = `UPDATE flows SET summary=json_set(CAST(summary AS TEXT),'$.capture_active',json('false')), detail=json_set(CAST(detail AS TEXT),'$.capture_active',json('false'),'$.error',CASE WHEN coalesce(json_extract(detail,'$.error'),'')='' THEN 'capture finalization failed' ELSE json_extract(detail,'$.error') END) WHERE seq=?`
+	recoverRow := func(stmt string) error {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if _, err := tx.Exec(stmt, c.persisted.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE state SET seq=seq+1,cleared=seq+1 WHERE singleton=1"); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
-	s.logError(err)
-	if _, delErr := s.db.Exec("DELETE FROM flows WHERE seq=?", c.persisted.ID); delErr == nil {
+	if err := recoverRow(finalize); err != nil {
+		s.logError(err)
+		if err := recoverRow("DELETE FROM flows WHERE seq=?"); err != nil {
+			s.logError(err)
+			return
+		}
 		s.discard(c.name)
-		s.signal()
-	} else {
-		s.logError(delErr)
 	}
+	s.signal()
 }
 
 func (s *Store) write(e writeEvent) {
@@ -471,12 +495,13 @@ func (s *Store) commit(c *capture, start *Flow, delta *streamDelta) error {
 		f = *start
 	case delta != nil:
 		kind = delta.kind
+		f.Timing, f.StreamProgress = delta.Timing, delta.StreamProgress
 		if delta.kind == "sse" {
 			f.Events = append(f.Events, delta.Events...)
 			delta.Count = delta.Total - f.SSECount
 			f.SSECount = delta.Total
 			f.SSETruncated = f.SSETruncated || delta.Truncated
-		} else {
+		} else if delta.kind == "ws" {
 			delta.Count = delta.Total - f.WSFrameCount
 			f.WSFrameCount = delta.Total
 			f.WSTruncated = f.WSTruncated || delta.Truncated
@@ -494,6 +519,7 @@ func (s *Store) commit(c *capture, start *Flow, delta *streamDelta) error {
 	case f.ID != 0:
 		final := c.flow
 		final.ID = f.ID
+
 		final.Events, final.SSECount, final.SSETruncated = f.Events, f.SSECount, f.SSETruncated
 		final.WSFrameCount, final.WSTruncated = f.WSFrameCount, f.WSTruncated
 		f = final
@@ -544,7 +570,8 @@ func (s *Store) commit(c *capture, start *Flow, delta *streamDelta) error {
 		return err
 	}
 	payload := summary
-	if delta != nil {
+	if delta != nil && kind != "flow" {
+		delta.ResSize = f.ResSize
 		delta.FlowID, delta.Seq = f.ID, f.Seq
 		delta.Total = f.SSECount
 		delta.Truncated = f.SSETruncated
@@ -655,6 +682,8 @@ func (s *Store) checkpoint() {
 }
 
 type filters struct {
+	FlowID                            int64
+	Metadata                          bool
 	Host, Path, Method, Keyword, Kind string
 	Status                            int
 	Before                            int64
@@ -666,7 +695,7 @@ type page struct {
 	Seq   int64     `json:"commit_seq"`
 }
 
-const filterSQL = ` AND (?='' OR instr(lower(host),lower(?))>0)
+const filterSQL = ` AND (?=0 OR f.seq=?) AND (?='' OR instr(lower(host),lower(?))>0)
  AND (?='' OR instr(lower(path),lower(?))>0)
  AND (?='' OR method=?) AND (?=0 OR status=?)
  AND (?='' OR instr(lower(host || path),lower(?))>0 OR CAST(status AS TEXT)=?)
@@ -677,7 +706,7 @@ const filterSQL = ` AND (?='' OR instr(lower(host),lower(?))>0)
   ELSE 1 END`
 
 func (f filters) args() []any {
-	return []any{f.Host, f.Host, f.Path, f.Path, f.Method, f.Method, f.Status, f.Status, f.Keyword, f.Keyword, f.Keyword, f.Kind}
+	return []any{f.FlowID, f.FlowID, f.Host, f.Host, f.Path, f.Path, f.Method, f.Method, f.Status, f.Status, f.Keyword, f.Keyword, f.Keyword, f.Kind}
 }
 
 func (s *Store) list(ctx context.Context, f filters) (page, error) {
@@ -691,7 +720,7 @@ func (s *Store) list(ctx context.Context, f filters) (page, error) {
 		return p, err
 	}
 	args := append([]any{f.Before, f.Before}, f.args()...)
-	rows, err := tx.QueryContext(ctx, "SELECT summary FROM flows WHERE (?=0 OR seq<?)"+filterSQL+" ORDER BY seq DESC LIMIT ?", append(args, f.Limit+1)...)
+	rows, err := tx.QueryContext(ctx, "SELECT summary FROM flows f WHERE (?=0 OR seq<?)"+filterSQL+" ORDER BY seq DESC LIMIT ?", append(args, f.Limit+1)...)
 	if err != nil {
 		return p, err
 	}
@@ -741,7 +770,12 @@ func (s *Store) updates(ctx context.Context, after int64, f filters) ([]flowUpda
 	if after > high || after < cleared || high-after > 1000 {
 		return nil, high, true, nil
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT u.seq,u.kind,u.payload FROM flow_updates u JOIN flows f ON f.seq=u.flow_id WHERE u.seq>?"+filterSQL+" ORDER BY u.seq LIMIT ?", append(append([]any{after}, f.args()...), updatePageSize)...)
+	// Metadata subscribers only need the last snapshot of each updated flow.
+	query := "SELECT u.seq,u.kind,u.payload FROM flow_updates u JOIN flows f ON f.seq=u.flow_id WHERE u.seq>?"
+	if f.Metadata {
+		query = "SELECT u.seq,'flow',f.summary FROM flow_updates u JOIN flows f ON f.seq=u.flow_id WHERE u.seq>? AND u.seq=json_extract(f.summary,'$.commit_seq')"
+	}
+	rows, err := tx.QueryContext(ctx, query+filterSQL+" ORDER BY u.seq LIMIT ?", append(append([]any{after}, f.args()...), updatePageSize)...)
 	if err != nil {
 		return nil, 0, false, err
 	}

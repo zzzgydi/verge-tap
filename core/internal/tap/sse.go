@@ -90,6 +90,11 @@ func (p *sseParser) end() {
 		p.data.Reset()
 		return
 	}
+	if strings.HasPrefix(line, ":") {
+		offset := p.offset
+		p.records <- streamRecord{comment: &offset}
+		return
+	}
 	key, value, _ := strings.Cut(line, ":")
 	value = strings.TrimPrefix(value, " ")
 	switch key {

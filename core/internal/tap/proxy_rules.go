@@ -106,7 +106,13 @@ func mergeForwardURL(remote *url.URL, rest string) {
 	}
 }
 
-func (p *Proxy) applyRequest(r *http.Request, plan appliedRules, flow *Flow, setReadDeadline func(time.Time) error) error {
+func (p *Proxy) applyRequest(r *http.Request, plan appliedRules, flow *Flow, setReadDeadline func(time.Time) error, tracker *timingTracker) error {
+	if tracker != nil && (plan.requestHeaders != nil || plan.requestBreak != nil || plan.forward != nil || plan.upstream != nil) {
+		ruleStart := time.Now()
+		defer func() {
+			tracker.setRequestRulesMS(nonNegMS(time.Since(ruleStart)))
+		}()
+	}
 	if plan.requestHeaders != nil {
 		applyHeaders(r.Header, plan.requestHeaders.headers)
 	}
@@ -169,31 +175,49 @@ func (p *Proxy) applyRequest(r *http.Request, plan appliedRules, flow *Flow, set
 	return nil
 }
 
-func (p *Proxy) applyResponse(r *http.Request, res *http.Response, plan appliedRules) error {
+func (p *Proxy) applyResponse(r *http.Request, res *http.Response, plan appliedRules, tracker *timingTracker, upstreamBody *upstreamBodyTracker) error {
+	if tracker != nil && ((plan.delay != nil && plan.delay.number != 0) || plan.body != nil || plan.responseHeaders != nil || plan.status != nil || plan.responseBreak != nil) {
+		ruleStart := time.Now()
+		defer func() {
+			tracker.setResponseRulesMS(nonNegMS(time.Since(ruleStart)))
+		}()
+	}
 	if plan.delay != nil && plan.delay.number != 0 {
+		delayStart := time.Now()
 		timer := time.NewTimer(time.Duration(plan.delay.number) * time.Millisecond)
 		defer timer.Stop()
 		select {
 		case <-r.Context().Done():
+			tracker.setRuleDelayMS(nonNegMS(time.Since(delayStart)))
 			return r.Context().Err()
 		case <-timer.C:
 		}
+		tracker.setRuleDelayMS(nonNegMS(time.Since(delayStart)))
 	}
 	if plan.body != nil {
 		res.Body, res.ContentLength = replaceBody(res.Header, res.Body, plan.body.value)
 		res.Trailer = nil
+		tracker.markResponseBodyReplaced()
 	}
 	if plan.responseHeaders != nil {
 		applyHeaders(res.Header, plan.responseHeaders.headers)
+		tracker.markLocalResponseEdited()
 	}
 	if plan.status != nil {
 		res.StatusCode = plan.status.number
+		tracker.markLocalResponseEdited()
 	}
 	if plan.responseBreak == nil {
 		return nil
 	}
 	body, preview, err := inspectBody(r.Context(), res.Body, res.ContentLength, res.Header.Get("Content-Encoding"), p.control.breaks.previewTimeout(), nil)
+	if upstreamBody.didRead() {
+		tracker.markResponseBodyPreRead()
+	}
 	if err != nil {
+		if upstreamBody.didRead() {
+			return &upstreamReadError{err: err}
+		}
 		return err
 	}
 	res.Body = body
@@ -203,13 +227,16 @@ func (p *Proxy) applyResponse(r *http.Request, res *http.Response, plan appliedR
 	}
 	if edit.Headers != nil {
 		res.Header = replacementHeaders(edit.Headers, res.Header)
+		tracker.markLocalResponseEdited()
 	}
 	if edit.Status != 0 {
 		res.StatusCode = edit.Status
+		tracker.markLocalResponseEdited()
 	}
 	if edit.Body != nil {
 		res.Body, res.ContentLength = replaceBody(res.Header, res.Body, *edit.Body)
 		res.Trailer = nil
+		tracker.markResponseBodyReplaced()
 	}
 	return nil
 }
