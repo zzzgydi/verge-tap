@@ -16,13 +16,13 @@ verge-tapd --data-dir "$TAP_DIR" --proxy-addr 127.0.0.1:0 --api-addr 127.0.0.1:0
 | `--proxy-addr HOST:PORT` / `--api-addr HOST:PORT` | 覆盖对应的端口参数。支持回环 IP（含 `[::1]:PORT`）及 `localhost`（映射到 `127.0.0.1`）。当前 NSH 桌面端使用 `127.0.0.1`。 |
 | `--upstream auto\|direct\|URL` | 使用 Verge 自动发现、直连或配置 HTTP(S) 上游。省略时加载已保存设置。 |
 | `--verge-runtime PATH` | 指定自动发现使用的 Verge 运行文件。详见 [Verge 运行状态协议](runtime.md)。 |
-| `--bypass HOSTS` / `--bypass-file PATH` | CONNECT 直通域名列表。命令行列表以逗号分隔，文件每行一个域名，支持 `*.example.com` 和 `#` 注释。 |
+| `--bypass HOSTS` / `--bypass-file PATH` | CONNECT 直通域名列表。`.example.com` 匹配根域和子域，`*.example.com` 只匹配子域。命令行列表以逗号分隔，文件每行一个域名，支持 `*.example.com` 和 `#` 注释。 |
 | `--lan-host IPV4` | 额外在指定本机私有 IPv4 上以同一端口监听代理。控制面仍使用回环。 |
 | `--exit-on-stdin-eof` | stdin 管道关闭或读失败时请求退出。 |
 | `--parent-pid PID` | 启动时要求指定进程存在且未退出，运行中每 250 ms 检查；进程退出（Unix 下直接父进程托管或 macOS/Linux 僵尸态）时请求退出。推荐与 `--exit-on-stdin-eof` 同时启用，任一触发即退出。 |
 | `--ready-json` | stdout 输出一行 UTF-8 JSON，末尾为 LF。日志和运行错误使用 stderr。 |
 | `--no-runtime-file` | 在锁保护下清除残留的 `runtime.json` / `tokens.json`，本次运行也不创建这两个文件。宿主直接使用就绪消息，MCP 令牌照常持久化在独立的凭证文件。 |
-| `--temporary-capture` | 供宿主托管的临时捕获模式。复用 `--data-dir` 的 CA（`ca-identity.pem` / `ca-cert.pem`）与目录锁（`daemon.lock`），其余状态（SQLite、`bodies/`、`mock/`、`settings.json`、`rules.json` 及会话文件）全部写入 `--data-dir` 内新建的唯一私有临时子目录并在退出时删除。不读取、清空、修改或泄露 `--data-dir` 中已有历史、规则、设置、`runtime.json` 或 MCP 凭证。拒绝 `--lan-host`，禁用独立 `POST /mcp`（不可通过 `PATCH /api/settings` 重新开启，且 `POST /api/settings/mcp/rotate-token` 返回 403），保留 UI 凭证的 `POST /api/inspect` 与 `POST /api/wait`。 |
+| `--temporary-capture` | 供宿主托管的临时捕获模式。复用 `--data-dir` 的 CA（`ca-identity.pem` / `ca-cert.pem`）与目录锁（`daemon.lock`），其余状态（SQLite、`bodies/`、`mock/`、`settings.json`、`rules.json` 及会话文件）全部写入 `--data-dir` 内新建的唯一私有临时子目录并在正常退出时删除。若进程被强制终止，下次使用该数据目录启动并获得独占锁后，会清理带有会话标记的残留目录。不读取、清空、修改或泄露 `--data-dir` 中已有历史、规则、设置、`runtime.json` 或 MCP 凭证。拒绝 `--lan-host`，禁用独立 `POST /mcp`（不可通过 `PATCH /api/settings` 重新开启，且 `POST /api/settings/mcp/rotate-token` 返回 403），保留 UI 凭证的 `POST /api/inspect` 与 `POST /api/wait`。 |
 | `--mcp-allow-content` | 允许本实例的独立 MCP 令牌按需读取脱敏内容，默认关闭。 |
 | `--app-managed` | 退出时删除 `tokens.json` 并保留 MCP 凭证。启用任何保活开关时自动使用此退出行为。 |
 | `--version` / `--help` | 打印版本或命令行帮助并退出。 |

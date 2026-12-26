@@ -148,6 +148,9 @@ func (p *Proxy) isBypass(host string) bool {
 	}
 	for _, pattern := range patterns {
 		pattern = strings.TrimRight(strings.ToLower(strings.TrimSpace(pattern)), ".")
+		if suffix, ok := strings.CutPrefix(pattern, "."); ok && (host == suffix || strings.HasSuffix(host, pattern)) {
+			return true
+		}
 		if pattern == host || (strings.HasPrefix(pattern, "*.") && strings.HasSuffix(host, pattern[1:])) {
 			return true
 		}

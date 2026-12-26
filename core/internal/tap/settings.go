@@ -184,7 +184,10 @@ func normalizeBypass(values []string) ([]string, error) {
 		if host == "" {
 			continue
 		}
-		name := strings.TrimPrefix(host, "*.")
+		name, wildcard := strings.CutPrefix(host, "*.")
+		if !wildcard {
+			name = strings.TrimPrefix(host, ".")
+		}
 		if len(name) > 253 {
 			return nil, fmt.Errorf("invalid bypass domain %q", raw)
 		}

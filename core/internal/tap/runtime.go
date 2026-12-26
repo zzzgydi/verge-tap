@@ -217,6 +217,36 @@ func discoverVerge(ctx context.Context, root, override string, addresses ...stri
 	return "", "unavailable"
 }
 
+const temporaryPrefix = ".temporary-capture-"
+const temporaryMarker = ".verge-tapd-session"
+
+// Called only with daemon.lock held. A matching name alone never authorizes removal.
+func cleanupTemporaryCaptures(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), temporaryPrefix) {
+			continue
+		}
+		session := filepath.Join(dir, entry.Name())
+		marker, err := os.Lstat(filepath.Join(session, temporaryMarker))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if marker.Mode().IsRegular() {
+			if err := os.RemoveAll(session); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func Run(ctx context.Context, cfg Config) (runErr error) {
 	if cfg.TemporaryCapture && cfg.LANHost != "" {
 		return errors.New("--lan-host cannot be used with --temporary-capture")
@@ -267,6 +297,9 @@ func Run(ctx context.Context, cfg Config) (runErr error) {
 		return err
 	}
 	defer lock.Close()
+	if err := cleanupTemporaryCaptures(dir); err != nil {
+		return fmt.Errorf("clean up interrupted capture: %w", err)
+	}
 	proxyListener, err := listen(cfg.ProxyAddr, cfg.ProxyPort)
 	if err != nil {
 		return err
@@ -301,7 +334,7 @@ func Run(ctx context.Context, cfg Config) (runErr error) {
 	}
 	workDir := dir
 	if cfg.TemporaryCapture {
-		sessionDir, err := os.MkdirTemp(dir, ".temporary-capture-*")
+		sessionDir, err := os.MkdirTemp(dir, temporaryPrefix+"*")
 		if err != nil {
 			return err
 		}
@@ -311,6 +344,9 @@ func Run(ctx context.Context, cfg Config) (runErr error) {
 				runErr = errors.Join(runErr, err)
 			}
 		}()
+		if err := os.WriteFile(filepath.Join(sessionDir, temporaryMarker), nil, 0600); err != nil {
+			return err
+		}
 	}
 	control, err := openControls(ctx, workDir, configRoot, cfg, addresses)
 	if err != nil {

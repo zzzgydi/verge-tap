@@ -655,3 +655,38 @@ func TestTemporaryCaptureCleanupWithoutNoRuntimeFileAndOnStartupError(t *testing
 		}
 	})
 }
+
+func TestTemporaryCaptureRecoversMarkedSessionsAndSupportsSuffixBypass(t *testing.T) {
+	dir := t.TempDir()
+	orphan := filepath.Join(dir, temporaryPrefix+"interrupted")
+	unrelated := filepath.Join(dir, temporaryPrefix+"untouched")
+	for _, path := range []string{orphan, unrelated} {
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "fixture"), []byte("synthetic"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(orphan, temporaryMarker), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	session := startTemporaryTap(t, Config{Dir: dir, Upstream: "direct", TemporaryCapture: true, Bypass: []string{".Example.com"}})
+	defer session.stop()
+	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
+		t.Fatalf("interrupted capture still present: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(unrelated, "fixture")); err != nil {
+		t.Fatal(err)
+	}
+	patterns, err := normalizeBypass([]string{".Example.com", "*.pinned.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Proxy{bypass: patterns}
+	for host, want := range map[string]bool{"example.com": true, "a.example.com": true, "notexample.com": false, "pinned.test": false, "a.pinned.test": true} {
+		if got := p.isBypass(host); got != want {
+			t.Errorf("bypass %q = %v", host, got)
+		}
+	}
+}
