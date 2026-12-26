@@ -1,25 +1,35 @@
 # Verge Tap
 
-Verge Tap 是本地 HTTP/HTTPS 抓包工具。Go 守护进程负责代理和保存记录，NSH 桌面端用来查找请求、查看正文和导出 cURL。检测到 Verge 的 mixed-port 后，可让请求经 Verge 出站。
+**English** · [简体中文](README.zh-CN.md)
 
-## 独立内核
+Verge Tap is a local HTTP and HTTPS capture proxy. The Go daemon records traffic, and the NSH desktop app lets you search requests, inspect bodies, and export cURL commands. When the daemon detects Verge's mixed port, it can route outbound requests through Verge.
 
-只需要代理、抓包或 Sidecar 时，可直接使用 [verge-tapd](docs/core.md)。参见 [启动参数、HTTP/SSE 与 MCP](docs/tapd-api.md)。从源码运行只需 Go 1.25+。
+## Standalone core
+
+Run [verge-tapd](docs/core.md) as a standalone proxy or an embedded sidecar. Building from source requires Go 1.25 or later. See the [CLI, HTTP, SSE, and MCP reference](docs/tapd-api.md) for the full interface.
 
 ~~~sh
 make build
 ./bin/verge-tapd --upstream direct
 ~~~
 
-## 桌面端
+### On-demand diagnostics
 
-安装 Go 1.25 或更新版本和 NSH CLI 0.11。NSH 使用自带的原生 Rust 运行时。安装方法见 [NSH 官方文档](https://nsh.dev/docs/installation.md)。
+Find a request with `tap_list_flows`, then use `tap_wait_events` to wait for body bytes or an SSE event. Response headers, the first body byte, SSE comments, and the first event are separate observations. They cannot tell you when a client displayed text.
+
+Standalone MCP exposes metadata by default. To inspect business data, start the daemon with `--mcp-allow-content`. Authorized clients can call `tap_inspect_flow` for one flow and select the sections they need. The daemon returns bounded, redacted pages, omits unselected sections, and requires no per-page confirmation. Redacted output may still contain business data. See the [inspection protocol](docs/mcp-inspect.md).
+
+Hosts can use `--temporary-capture` to reuse the local CA while isolating session data, settings, and rules. This mode disables standalone MCP and removes the temporary directory on normal exit. Verge manages targets, expiry, and auditing.
+
+## Desktop app
+
+Install Go 1.25 or later and [NSH CLI 0.11](https://nsh.dev/docs/installation.md). NSH includes its native Rust runtime.
 
 ~~~sh
 make dev
 ~~~
 
-也可以分开启动。桌面端会读取守护进程写入的本机连接信息。
+You can also start the daemon and app in separate terminals. The app reads local connection details written by the daemon.
 
 ~~~sh
 make build
@@ -30,45 +40,45 @@ make build
 make app
 ~~~
 
-复制窗口顶部的代理地址，将测试客户端的 HTTP 和 HTTPS 代理指向该地址。以下命令可生成一条 HTTP 记录。
+Copy the proxy address from the top of the window and set it as the test client's HTTP and HTTPS proxy. For a sample HTTP request, run
 
 ~~~sh
 curl --proxy http://127.0.0.1:8787 http://example.com/
 ~~~
 
-抓取 HTTPS 时，使用窗口「CA 证书」里的路径，在要抓包的客户端导入 `ca-cert.pem`，或通过 cURL 的 `--cacert` 仅为本次请求加载。根私钥保存在同目录的 `ca-identity.pem`。请保留在自己的账户下。
+For HTTPS capture, find `ca-cert.pem` in the app's CA certificate panel. Import it into the test client or use cURL's `--cacert` for a single request. Keep the root private key, `ca-identity.pem`, in the same directory and accessible only to your account.
 
-| 选项 | 用法 |
+| Option | Purpose |
 | --- | --- |
-| `--version` | 显示守护进程版本。 |
-| `--proxy-port 8787` | 指定代理端口。使用 `0` 自动分配。 |
-| `--api-port 0` | 指定控制端口。默认自动分配。 |
-| `--upstream auto` | 自动检测 Verge。可改用 `direct` 或指定 `http://` / `https://` 上游。 |
-| `--bypass api.example.com,*.pinned.example` | 对固定证书或 mTLS 域名使用原始 CONNECT 隧道。 |
-| `--bypass-file hosts.txt` | 每行一个直通域名，可用 `#` 添加注释。 |
-| `--dir PATH` | 指定配置与抓包目录。自定义目录可用 `VERGE_TAP_API`（地址）和 `VERGE_TAP_TOKEN`（`tokens.json` 的 `ui` 字段）让桌面端连接。 |
+| `--version` | Print the daemon version. |
+| `--proxy-port 8787` | Set the proxy port. Use `0` to pick a free port. |
+| `--api-port 0` | Set the control port. The default picks a free port. |
+| `--upstream auto` | Detect Verge automatically. Use `direct` or an explicit `http://` or `https://` upstream to override it. |
+| `--bypass api.example.com,*.pinned.example` | Use an unmodified CONNECT tunnel for certificate pinning or mTLS. |
+| `--bypass-file hosts.txt` | Read one bypass host per line. Use `#` for comments. |
+| `--dir PATH` | Choose a settings and capture directory. For a custom location, set `VERGE_TAP_API` to the API address and `VERGE_TAP_TOKEN` to the `ui` field in `tokens.json` when starting the app. |
 
-验证命令为 `make test` 和 `make check`。如果 NSH 未加入 `PATH`，可以通过 `make dev NSH=/path/to/nsh` 指定它。
+Run `make test` and `make check` to verify the code and desktop build. If NSH is outside your `PATH`, use `make dev NSH=/path/to/nsh`.
 
-## 独立内核发布
+## Standalone core releases
 
-在 macOS 或 Linux 使用支持 race 检测的 Go 工具链、C 编译器和 Python 3.10+。内核本身使用 `CGO_ENABLED=0` 交叉编译。无需 NSH。
+Use macOS or Linux with a race-enabled Go toolchain, a C compiler, and Python 3.10 or later. The core cross-compiles with `CGO_ENABLED=0`. NSH is optional for core builds.
 
 ~~~sh
 make release-core
 make verify-core
-(cd "dist/core/$(cat core/VERSION)" && shasum -a 256 -c SHA256SUMS.txt)  # Linux 可用 sha256sum -c SHA256SUMS.txt
+(cd "dist/core/$(cat core/VERSION)" && shasum -a 256 -c SHA256SUMS.txt)  # Linux also supports sha256sum -c SHA256SUMS.txt
 ~~~
 
-- 默认版本由 `core/VERSION` 管理。可用 `make release-core VERSION=0.1.0-rc.1` 试包，复验时传相同的 `VERSION`。内核和桌面端独立发版。
-- 打包先运行模块校验、`go vet` 和 race 测试，再生成 `dist/core/<版本>/` 下的三个 tar.gz、一个 ZIP 和 `SHA256SUMS.txt`。内含使用说明、协议与许可证。归档文件名不带版本前缀 v。
-- `make verify-core` 校验四包的摘要与布局，并在匹配的平台启动解包后的程序，验证版本、Sidecar、MCP、证书下载、HTTP 抓包、清空与退出。Windows 可运行 `python -B scripts/release_core.py verify`。
-- GitHub Actions 的 Core release checks 会用同一组候选包跑 macOS arm64、Linux amd64/arm64 和 Windows amd64。只上传 CI 产物。确认全部通过再发布四个原始归档和摘要文件。供 Verge 发现的正式版须使用 `vX.Y.Z` 标签，设为 latest，并检查 GitHub 资产摘要。
-- macOS 默认使用 Go 链接器的临时签名。可在 Mac 上传入 `SIGN_IDENTITY` 为独立程序签名；脚本不办理公证。若重新签名或重新封装，须用最终归档重新生成摘要并在目标平台复验。
+- The core and desktop app have separate release cycles. The core version comes from `core/VERSION`. To test a candidate, run `make release-core VERSION=0.1.0-rc.1` and pass the same `VERSION` to verification.
+- Packaging checks Go modules, runs `go vet` and race tests, then writes three tar.gz archives, one ZIP, and `SHA256SUMS.txt` to `dist/core/<version>/`. Archives include usage notes, protocol documentation, and the license. Filenames omit the leading `v`.
+- `make verify-core` checks all four archives and runs the matching binary on the host. It exercises version reporting, sidecar startup, MCP, certificate download, HTTP capture, clearing, and shutdown. On Windows use `python -B scripts/release_core.py verify`.
+- GitHub Actions runs **Core release checks** on macOS arm64, Linux amd64 and arm64, and Windows amd64 using the same artifacts. After all checks pass, publish the original archives and checksum file. For Verge discovery, use a `vX.Y.Z` tag, mark the release as latest, and verify the GitHub asset digests.
+- The Go linker applies an ad hoc signature on macOS. Set `SIGN_IDENTITY` on a Mac to sign the standalone binary. Notarization is a separate step. After signing or repackaging, regenerate checksums and verify the final archives on each target.
 
-## macOS 桌面端发布
+## macOS desktop releases
 
-在 macOS 上使用 Go、NSH 0.11 和 Xcode Command Line Tools 执行以下命令。发布前会运行 Go race 测试、`go vet` 和 `nsh check`。
+Install Go, NSH 0.11, and Xcode Command Line Tools on macOS. Packaging starts with Go race tests, `go vet`, and `nsh check`.
 
 ~~~sh
 make release
@@ -76,11 +86,11 @@ make release VERSION=0.2.0 SIGN_IDENTITY="Developer ID Application: Example (TEA
 shasum -a 256 -c dist/SHA256SUMS.txt
 ~~~
 
-- `VERSION` 默认读取 `app/nsh.json` 中的版本。预发布后缀用于归档文件名和 `verge-tapd --version`，macOS App 的显示版本使用数字部分。
-- `SIGN_IDENTITY` 默认以 `-` 进行 ad hoc 签名，适合本机使用。向其他用户分发时，使用 Developer ID 签名，并另行对 App 或 DMG 公证。
-- `SKIP_TESTS=1` 可在本机调试打包时跳过前置校验。
-- 将 1024×1024 PNG 放在 `app/assets/icon.png` 即可替换 App 图标。缺少该文件时使用系统默认图标。
+- `VERSION` defaults to the value in `app/nsh.json`. Prerelease suffixes appear in archive names and `verge-tapd --version`. The macOS app displays the numeric version.
+- `SIGN_IDENTITY` defaults to `-` for local ad hoc signing. For distribution, sign with Developer ID and notarize the app or DMG separately.
+- Use `SKIP_TESTS=1` to skip preflight checks while debugging packaging locally.
+- Place a 1024×1024 PNG at `app/assets/icon.png` to override the system icon.
 
-`dist/` 包含可直接双击的 `Verge Tap.app`、带有 `Applications` 快捷方式的压缩 DMG、独立的 `verge-tapd` CLI 归档和 `SHA256SUMS.txt`。App 会复用已有的守护进程，或在启动时拉起内置版本并在退出时停止它。依然可以用 `make package` 在 `app/.nsh/out/` 生成供外部守护进程使用的试用包。
+The `dist/` directory contains `Verge Tap.app`, a compressed DMG with an Applications shortcut, a standalone `verge-tapd` CLI archive, and `SHA256SUMS.txt`. The app reuses a running daemon or starts the bundled daemon and stops it on exit. Use `make package` to build a test app under `app/.nsh/out/` that connects to an external daemon.
 
-[架构与 API](docs/architecture.md)　[Verge 运行状态协议](docs/runtime.md)　[MIT 许可证](LICENSE)
+[Architecture and API](docs/architecture.md) · [Verge runtime protocol](docs/runtime.md) · [MIT license](LICENSE)
