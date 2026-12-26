@@ -2,7 +2,16 @@
 
 Verge Tap 是本地 HTTP/HTTPS 抓包工具。Go 守护进程负责代理和保存记录，NSH 桌面端用来查找请求、查看正文和导出 cURL。检测到 Verge 的 mixed-port 后，可让请求经 Verge 出站。
 
-## 开始使用
+## 独立内核
+
+只需要代理、抓包或 Sidecar 时，可直接使用 [verge-tapd](docs/core.md)。参见 [启动参数、HTTP/SSE 与 MCP](docs/tapd-api.md)。从源码运行只需 Go 1.25+。
+
+~~~sh
+make build
+./bin/verge-tapd --upstream direct
+~~~
+
+## 桌面端
 
 安装 Go 1.25 或更新版本和 NSH CLI 0.11。NSH 使用自带的原生 Rust 运行时。安装方法见 [NSH 官方文档](https://nsh.dev/docs/installation.md)。
 
@@ -41,7 +50,23 @@ curl --proxy http://127.0.0.1:8787 http://example.com/
 
 验证命令为 `make test` 和 `make check`。如果 NSH 未加入 `PATH`，可以通过 `make dev NSH=/path/to/nsh` 指定它。
 
-## macOS 发布
+## 独立内核发布
+
+在 macOS 或 Linux 使用支持 race 检测的 Go 工具链、C 编译器和 Python 3.10+。内核本身使用 `CGO_ENABLED=0` 交叉编译。无需 NSH。
+
+~~~sh
+make release-core
+make verify-core
+(cd "dist/core/$(cat core/VERSION)" && shasum -a 256 -c SHA256SUMS.txt)  # Linux 可用 sha256sum -c SHA256SUMS.txt
+~~~
+
+- 默认版本由 `core/VERSION` 管理。可用 `make release-core VERSION=0.1.0-rc.1` 试包，复验时传相同的 `VERSION`。内核和桌面端独立发版。
+- 打包先运行模块校验、`go vet` 和 race 测试，再生成 `dist/core/<版本>/` 下的三个 tar.gz、一个 ZIP 和 `SHA256SUMS.txt`。内含使用说明、协议与许可证。归档文件名不带版本前缀 v。
+- `make verify-core` 校验四包的摘要与布局，并在匹配的平台启动解包后的程序，验证版本、Sidecar、MCP、证书下载、HTTP 抓包、清空与退出。Windows 可运行 `python -B scripts/release_core.py verify`。
+- GitHub Actions 的 Core release checks 会用同一组候选包跑 macOS arm64、Linux amd64/arm64 和 Windows amd64。只上传 CI 产物。确认全部通过再发布四个原始归档和摘要文件。供 Verge 发现的正式版须使用 `vX.Y.Z` 标签，设为 latest，并检查 GitHub 资产摘要。
+- macOS 默认使用 Go 链接器的临时签名。可在 Mac 上传入 `SIGN_IDENTITY` 为独立程序签名；脚本不办理公证。若重新签名或重新封装，须用最终归档重新生成摘要并在目标平台复验。
+
+## macOS 桌面端发布
 
 在 macOS 上使用 Go、NSH 0.11 和 Xcode Command Line Tools 执行以下命令。发布前会运行 Go race 测试、`go vet` 和 `nsh check`。
 

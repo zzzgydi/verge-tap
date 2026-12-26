@@ -4,7 +4,7 @@ TAP_FLAGS ?=
 
 export GO NSH VERSION SIGN_IDENTITY SKIP_TESTS
 
-.PHONY: build test check app package release dev
+.PHONY: build test check app package release release-core verify-core dev
 build:
 	cd core && CGO_ENABLED=0 $(GO) build -o ../bin/verge-tapd ./cmd/verge-tapd
 
@@ -19,6 +19,12 @@ app:
 
 package:
 	cd app && "$(NSH)" package --target macos --sign -
+
+release-core:
+	python3 -B scripts/release_core.py build
+
+verify-core:
+	python3 -B scripts/release_core.py verify
 
 release:
 	./scripts/release.sh

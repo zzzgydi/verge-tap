@@ -1,0 +1,59 @@
+name: Core release checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: '1.27.1'
+
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: core/go.sum
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: python3 -B -m unittest discover -s scripts -p 'test_*.py'
+      - run: python3 -B scripts/release_core.py build --require-native
+      - uses: actions/upload-artifact@v7
+        with:
+          name: verge-tapd-candidate
+          path: dist/core/
+          if-no-files-found: error
+
+  native:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: core/go.sum
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          name: verge-tapd-candidate
+          path: dist/core/
+      - run: python -B scripts/release_core.py verify --require-native
+      - run: go test -count=1 ./...
+        working-directory: core

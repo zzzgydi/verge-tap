@@ -1,0 +1,97 @@
+"""Exercise a packaged verge-tapd against a loopback-only origin."""
+
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import threading
+import time
+
+
+class Origin(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"tap-smoke")
+
+
+def request(address, path, token=None, expected=200, method="GET", payload=None):
+    conn = HTTPConnection(address, timeout=5)
+    try:
+        headers = {"X-Tap-Token": token} if token else {}
+        if payload is not None:
+            headers["Content-Type"] = "application/json"
+        conn.request(method, path, body=payload, headers=headers)
+        response = conn.getresponse()
+        if response.status != expected:
+            raise RuntimeError(f"{method} {path}: expected {expected}, got {response.status}")
+        return response.read()
+    finally:
+        conn.close()
+
+
+def capture(ready):
+    proxy, api, token = ready["proxy_addr"], ready["api_addr"], ready["ui_token"]
+    request(api, "/api/status", expected=401)
+    request(api, "/api/status", token)
+    init = request(api, "/mcp", ready["mcp_token"], method="POST",
+                   payload=b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}')
+    if json.loads(init)["result"]["serverInfo"]["version"] != ready["version"]:
+        raise RuntimeError("MCP and Sidecar versions differ")
+    if request(proxy, "http://tap.local/ca.pem") != Path(ready["ca_cert_path"]).read_bytes():
+        raise RuntimeError("CA download mismatch")
+    with HTTPServer(("127.0.0.1", 0), Origin) as server:
+        thread = threading.Thread(target=server.serve_forever, args=(0.05,))
+        thread.start()
+        try:
+            body = request(proxy, f"http://127.0.0.1:{server.server_port}/smoke")
+            if body != b"tap-smoke":
+                raise RuntimeError("unexpected proxy response")
+        finally:
+            server.shutdown()
+            thread.join()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        flows = json.loads(request(api, "/api/flows", token))["flows"]
+        if flows:
+            break
+        time.sleep(0.05)
+    else:
+        raise RuntimeError("captured flow never appeared")
+    flow = flows[0]
+    detail = request(api, f"/api/flows/{flow['id']}/body?side=response", token)
+    if flow["path"] != "/smoke" or json.loads(detail)["data"] != "tap-smoke":
+        raise RuntimeError("captured response mismatch")
+    request(api, "/api/flows/clear", token, 204, "POST")
+    if json.loads(request(api, "/api/flows", token))["flows"]:
+        raise RuntimeError("flow was not cleared")
+
+
+def smoke(exe, version):
+    if subprocess.check_output([exe, "--version"], timeout=10).strip() != f"verge-tapd {version}".encode():
+        raise RuntimeError("version mismatch")
+    with tempfile.TemporaryDirectory() as tmp:
+        args = [exe, "--data-dir", tmp, "--proxy-port", "0", "--api-port", "0",
+                "--upstream", "direct", "--ready-json", "--exit-on-stdin-eof"]
+        with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+            timer = threading.Timer(30, proc.kill)  # Also bound the initial pipe read on Windows.
+            timer.start()
+            try:
+                line = proc.stdout.readline()
+                if not line:
+                    raise RuntimeError("daemon exited or timed out before ready")
+                ready = json.loads(line)
+                if (ready["type"], ready["version"], ready["pid"]) != ("ready", version, proc.pid):
+                    raise RuntimeError("invalid ready handshake")
+                capture(ready)
+                proc.stdin.close()
+                if proc.wait(timeout=10) != 0:
+                    raise RuntimeError("unclean exit after stdin EOF")
+            finally:
+                timer.cancel()
+                if proc.poll() is None:
+                    proc.kill()
+        if any((Path(tmp) / name).exists() for name in ("runtime.json", "tokens.json")):
+            raise RuntimeError("session files leaked after exit")

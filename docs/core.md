@@ -1,0 +1,25 @@
+# verge-tapd 独立内核
+
+独立内核可以直接运行，也可以由 Verge 等宿主管理。无需安装桌面端或 NSH。归档内含 [Sidecar 与 API 契约](tapd-api.md) 和 [运行状态协议](runtime.md)。
+
+## 安装与试用
+
+按操作系统和 CPU 选择归档。macOS Apple Silicon 选 `darwin-arm64`，Linux 选 `linux-amd64` 或 `linux-arm64`，Windows x64 选 `windows-amd64`。用同一版本的 `SHA256SUMS.txt` 核对下载文件的 SHA-256 后解压。macOS 用 `shasum -a 256 <归档>`，Linux 用 `sha256sum <归档>`，Windows 用 PowerShell 的 `Get-FileHash <归档> -Algorithm SHA256`。
+
+在解压目录运行以下命令，Windows 将 `./verge-tapd` 换成 `.\verge-tapd.exe`。
+
+~~~sh
+./verge-tapd --version
+./verge-tapd --dir ./tap-data --upstream direct --proxy-port 8787
+~~~
+
+在另一终端让测试客户端显式使用代理。先验证本地证书页，再验证一次 HTTPS。Windows PowerShell 请用 `curl.exe`。
+
+~~~sh
+curl --proxy http://127.0.0.1:8787 http://tap.local/
+curl --proxy http://127.0.0.1:8787 --cacert ./tap-data/ca-cert.pem https://example.com/
+~~~
+
+只调试已获授权的流量。`--cacert` 仅对这次调用生效。默认监听回环地址。直接运行时可用 `--upstream auto` 发现 Verge，证书固定或双向 TLS 域名可用 `--bypass` 直通。
+
+按 Ctrl+C 停止，撤销测试客户端的代理设置。数据目录包含抓包正文、令牌和 CA 私钥，需保留在个人账户的私有目录中。清空抓包可调用 `POST /api/flows/clear`。若曾手动信任根证书，先移除信任，再按需删除测试数据目录。不要分享 `ca-identity.pem`、令牌文件或含凭证的就绪消息。
