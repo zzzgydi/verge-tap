@@ -21,6 +21,7 @@ type API struct {
 	store             *Store
 	runtime           Runtime
 	uiToken, mcpToken string
+	mcpAllowContent   bool
 	mux               *http.ServeMux
 }
 
@@ -34,6 +35,8 @@ func NewAPI(store *Store, runtime Runtime, uiToken, mcpToken string) *API {
 	a.mux.HandleFunc("GET /api/flows/{id}/curl", a.curl)
 	a.mux.HandleFunc("POST /api/flows/clear", a.clear)
 	a.mux.HandleFunc("GET /api/events", a.events)
+	a.mux.HandleFunc("POST /api/wait", a.waitHTTP)
+	a.mux.HandleFunc("POST /api/inspect", a.inspectHTTP)
 	a.mux.HandleFunc("POST /mcp", a.mcp)
 	return a
 }
@@ -98,6 +101,7 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, struct {
 		Runtime
+		Diagnostics     bool     `json:"diagnostics"`
 		CertDownloadURL string   `json:"cert_download_url"`
 		Paused          bool     `json:"paused"`
 		Running         bool     `json:"running"`
@@ -106,7 +110,7 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 		Dropped         int64    `json:"dropped_flows"`
 		Errors          int64    `json:"storage_errors"`
 		Checkpoint      *Metrics `json:"checkpoint"`
-	}{runtime, certDownloadURL, paused, true, count, seq, a.store.dropped.Load(), a.store.errors.Load(), a.store.metrics.Load()})
+	}{runtime, true, certDownloadURL, paused, true, count, seq, a.store.dropped.Load(), a.store.errors.Load(), a.store.metrics.Load()})
 }
 
 func queryInt(r *http.Request, key string, fallback, minValue, maxValue int64) (int64, error) {
@@ -125,6 +129,17 @@ func queryFilters(r *http.Request) (filters, error) {
 	q := r.URL.Query()
 	f := filters{Host: q.Get("host"), Path: q.Get("path"), Method: strings.ToUpper(q.Get("method")), Keyword: q.Get("keyword"), Kind: q.Get("kind")}
 	var err error
+	if q.Has("flow_id") && (q.Get("flow_id") == "" || len(q["flow_id"]) != 1) {
+		return f, errors.New("invalid flow_id")
+	}
+	f.FlowID, err = queryInt(r, "flow_id", 0, 1, 1<<53-1)
+	if err != nil {
+		return f, err
+	}
+	f.Metadata = q.Get("view") == "metadata"
+	if q.Get("view") != "" && !f.Metadata {
+		return f, errors.New("invalid view")
+	}
 	status, err := queryInt(r, "status", 0, 100, 599)
 	if err != nil {
 		return f, err
@@ -147,6 +162,14 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 	p, err := a.store.list(r.Context(), f)
 	if err != nil {
 		http.Error(w, "storage unavailable", 500)
+		return
+	}
+	if f.Metadata {
+		items := make([]safeFlow, 0, len(p.Flows))
+		for _, flow := range p.Flows {
+			items = append(items, safeSummary(flow))
+		}
+		writeJSON(w, map[string]any{"flows": items, "commit_seq": p.Seq, "next_cursor": p.Next})
 		return
 	}
 	writeJSON(w, p)
@@ -172,6 +195,18 @@ func (a *API) lookup(w http.ResponseWriter, r *http.Request) (Flow, string, bool
 
 func (a *API) flow(w http.ResponseWriter, r *http.Request) {
 	if f, _, ok := a.lookup(w, r); ok {
+		if view := r.URL.Query().Get("view"); view != "" {
+			if view != "metadata" {
+				http.Error(w, "invalid view", 400)
+				return
+			}
+			writeJSON(w, struct {
+				safeFlow
+				UpstreamProtocol string `json:"upstream_protocol,omitempty"`
+				Error            string `json:"error,omitempty"`
+			}{safeSummary(f.Summary), f.UpstreamProtocol, sanitizeInspectError(f.Error)})
+			return
+		}
 		writeJSON(w, f)
 	}
 }
@@ -282,7 +317,7 @@ func (a *API) events(w http.ResponseWriter, r *http.Request) {
 		if f.Kind != "breakpoints" {
 			wake = a.store.wake()
 		}
-		if a.control != nil {
+		if a.control != nil && !f.Metadata && f.FlowID == 0 {
 			list, current, changed := a.control.breaks.snapshot()
 			breakWake = changed
 			if current != revision {
@@ -306,7 +341,15 @@ func (a *API) events(w http.ResponseWriter, r *http.Request) {
 					var cursor int64
 					for _, update := range updates {
 						cursor = update.seq
-						if err := event(w, update.kind, update.seq, update.payload); err != nil {
+						var payload any = update.payload
+						if f.Metadata {
+							var summary Summary
+							if err := json.Unmarshal(update.payload, &summary); err != nil {
+								return err
+							}
+							payload = safeSummary(summary)
+						}
+						if err := event(w, update.kind, update.seq, payload); err != nil {
 							return err
 						}
 					}

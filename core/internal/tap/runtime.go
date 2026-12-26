@@ -58,6 +58,7 @@ type Config struct {
 	ExitOnEOF          io.ReadCloser
 	ReadyJSON          io.Writer
 	Version            string
+	MCPAllowContent    bool
 }
 
 func ConfigDir() (string, error) {
@@ -333,6 +334,7 @@ func Run(ctx context.Context, cfg Config) (runErr error) {
 	store.diskLimit.Store(control.settings.Load().StorageMB << 20)
 	api := NewAPI(store, runtime, "", "")
 	api.control, api.proxy, api.version = control, proxy, cfg.Version
+	api.mcpAllowContent = cfg.MCPAllowContent
 	api.registerControls()
 	lifetime, cancel := context.WithCancel(context.Background())
 	base := func(net.Listener) context.Context { return lifetime }

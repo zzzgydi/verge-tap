@@ -20,19 +20,28 @@ type rpcRequest struct {
 }
 
 type safeFlow struct {
-	ID           int64  `json:"id"`
-	Seq          int64  `json:"commit_seq"`
-	Method       string `json:"method"`
-	Scheme       string `json:"scheme"`
-	Host         string `json:"host"`
-	Status       int    `json:"status"`
-	Protocol     string `json:"protocol"`
-	MediaType    string `json:"content_type"`
-	RequestSize  int64  `json:"req_size"`
-	ResponseSize int64  `json:"res_size"`
-	Duration     int64  `json:"duration_ms"`
-	SSECount     int64  `json:"sse_event_count"`
-	Created      string `json:"created_at"`
+	IsSSE          bool            `json:"is_sse"`
+	IsWebSocket    bool            `json:"is_websocket"`
+	Active         bool            `json:"capture_active"`
+	HeadersMS      *int64          `json:"headers_ms,omitempty"`
+	Timing         *FlowTiming     `json:"timing,omitempty"`
+	StreamProgress *StreamProgress `json:"stream_progress,omitempty"`
+	SSETruncated   bool            `json:"sse_truncated"`
+	WSTruncated    bool            `json:"ws_truncated"`
+	WSCount        int64           `json:"ws_frame_count"`
+	ID             int64           `json:"id"`
+	Seq            int64           `json:"commit_seq"`
+	Method         string          `json:"method"`
+	Scheme         string          `json:"scheme"`
+	Host           string          `json:"host"`
+	Status         int             `json:"status"`
+	Protocol       string          `json:"protocol"`
+	MediaType      string          `json:"content_type"`
+	RequestSize    int64           `json:"req_size"`
+	ResponseSize   int64           `json:"res_size"`
+	Duration       int64           `json:"duration_ms"`
+	SSECount       int64           `json:"sse_event_count"`
+	Created        string          `json:"created_at"`
 }
 
 func safeMedia(value string) string {
@@ -41,7 +50,7 @@ func safeMedia(value string) string {
 		return ""
 	}
 	switch main {
-	case "application/json", "application/xml", "application/octet-stream", "application/x-www-form-urlencoded", "multipart/form-data", "text/plain", "text/html", "text/css", "text/event-stream", "image/png", "image/jpeg", "image/webp", "image/gif":
+	case "application/json", "application/x-ndjson", "application/ndjson", "application/jsonl", "text/javascript", "application/javascript", "image/svg+xml", "application/grpc", "application/protobuf", "application/xml", "application/octet-stream", "application/x-www-form-urlencoded", "multipart/form-data", "text/plain", "text/html", "text/css", "text/event-stream", "image/png", "image/jpeg", "image/webp", "image/gif":
 		return main
 	}
 	return ""
@@ -71,7 +80,14 @@ func safeSummary(f Summary) safeFlow {
 	default:
 		method = "OTHER"
 	}
-	return safeFlow{f.ID, f.Seq, method, f.Scheme, host, f.Status, f.Protocol, safeMedia(f.ContentType), f.ReqSize, f.ResSize, f.Duration, f.SSECount, f.Created}
+	return safeFlow{
+		ID: f.ID, Seq: f.Seq, Method: method, Scheme: f.Scheme, Host: host, Status: f.Status,
+		Protocol: f.Protocol, MediaType: safeMedia(f.ContentType), Created: f.Created,
+		RequestSize: f.ReqSize, ResponseSize: f.ResSize, Duration: f.Duration, Active: f.Active,
+		HeadersMS: f.HeadersMS, Timing: f.Timing, StreamProgress: f.StreamProgress,
+		IsSSE: f.IsSSE, SSECount: f.SSECount, SSETruncated: f.SSETruncated,
+		IsWebSocket: f.IsWebSocket, WSCount: f.WSFrameCount, WSTruncated: f.WSTruncated,
+	}
 }
 
 func mcpTool(name, description string, fields map[string]string, required ...string) map[string]any {
@@ -128,24 +144,40 @@ func (a *API) mcp(w http.ResponseWriter, r *http.Request) {
 			mcpTool("tap_list_flows", "List redacted capture summaries", map[string]string{"limit": "integer", "cursor": "integer"}),
 			mcpTool("tap_get_flow", "Return redacted flow metadata", map[string]string{"id": "integer"}, "id"),
 			mcpTool("tap_search_flows", "Search capture hosts, with redacted results", map[string]string{"host": "string", "limit": "integer", "cursor": "integer"}, "host"),
+			mcpWaitTool(),
+			mcpInspectTool(),
 		}}
 	case "tools/call":
-		var params struct {
-			Name      string `json:"name"`
-			Arguments struct {
-				ID     int64  `json:"id"`
-				Host   string `json:"host"`
-				Limit  int    `json:"limit"`
-				Cursor int64  `json:"cursor"`
-			} `json:"arguments"`
+		var call struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
 		}
-		if err := json.Unmarshal(req.Params, &params); err != nil {
+		if err := json.Unmarshal(req.Params, &call); err != nil {
 			rpcError(w, req.ID, -32602, "invalid tool arguments")
 			return
 		}
-		args := params.Arguments
+		switch call.Name {
+		case "tap_wait_events":
+			a.mcpWait(w, r, req.ID, call.Arguments)
+			return
+		case "tap_inspect_flow":
+			a.mcpInspect(w, r, req.ID, req.Params)
+			return
+		}
+		var args struct {
+			ID     int64  `json:"id"`
+			Host   string `json:"host"`
+			Limit  int    `json:"limit"`
+			Cursor int64  `json:"cursor"`
+		}
+		if len(call.Arguments) > 0 && string(call.Arguments) != "null" {
+			if err := json.Unmarshal(call.Arguments, &args); err != nil {
+				rpcError(w, req.ID, -32602, "invalid tool arguments")
+				return
+			}
+		}
 		ctx := r.Context()
-		switch params.Name {
+		switch call.Name {
 		case "tap_status":
 			var count, seq int64
 			if err := a.store.db.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM flows),seq FROM state WHERE singleton=1").Scan(&count, &seq); err != nil {
@@ -156,7 +188,7 @@ func (a *API) mcp(w http.ResponseWriter, r *http.Request) {
 			if a.control != nil {
 				kind = a.control.settings.Load().kind
 			}
-			value = map[string]any{"running": true, "capture_count": count, "commit_seq": seq, "upstream_kind": kind}
+			value = map[string]any{"running": true, "capture_count": count, "commit_seq": seq, "upstream_kind": kind, "mcp_allow_content": a.mcpAllowContent}
 		case "tap_get_flow":
 			if args.ID < 1 {
 				rpcError(w, req.ID, -32602, "invalid flow ID")
@@ -183,7 +215,7 @@ func (a *API) mcp(w http.ResponseWriter, r *http.Request) {
 				}{safe, map[string]string{"Content-Type": safe.MediaType}}
 			}
 		case "tap_list_flows", "tap_search_flows":
-			if args.Limit < 0 || args.Limit > 100 || args.Cursor < 0 || len(args.Host) > 253 || (params.Name == "tap_search_flows" && args.Host == "") {
+			if args.Limit < 0 || args.Limit > 100 || args.Cursor < 0 || len(args.Host) > 253 || (call.Name == "tap_search_flows" && args.Host == "") {
 				rpcError(w, req.ID, -32602, "invalid search or pagination parameters")
 				return
 			}
