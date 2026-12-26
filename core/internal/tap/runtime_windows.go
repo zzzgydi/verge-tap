@@ -2,6 +2,7 @@ package tap
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -9,12 +10,12 @@ import (
 )
 
 func processAlive(pid int) bool {
-	if pid < 1 {
+	if pid < 1 || int64(pid) > 1<<32-1 {
 		return false
 	}
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
-		return false
+		return errors.Is(err, windows.ERROR_ACCESS_DENIED)
 	}
 	defer windows.CloseHandle(h)
 	var code uint32
@@ -42,7 +43,7 @@ func lockDir(dir string) (*os.File, error) {
 	}
 	if err := windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &windows.Overlapped{}); err != nil {
 		f.Close()
-		return nil, err
+		return nil, fmt.Errorf("lock Tap directory %s: %w", dir, err)
 	}
 	return f, nil
 }

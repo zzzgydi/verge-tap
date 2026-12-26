@@ -218,18 +218,14 @@ func (p *Proxy) mockFile(op operation) (*http.Response, error) {
 	base := filepath.Join(p.control.dir, "mock")
 	path := op.value
 	if filepath.IsAbs(path) {
-		if name, ok := strings.CutPrefix(filepath.ToSlash(path), "/mock/"); ok {
-			path = filepath.FromSlash(name)
-		} else {
-			var err error
-			path, err = filepath.Rel(base, path)
-			if err != nil {
-				return nil, err
-			}
+		var err error
+		path, err = filepath.Rel(base, path)
+		if err != nil {
+			return nil, err
 		}
-	}
-	if !filepath.IsLocal(path) {
-		return nil, errors.New("file must be under the mock directory")
+		if !filepath.IsLocal(path) {
+			return nil, errors.New("file must be under the mock directory")
+		}
 	}
 	root, err := os.OpenRoot(base)
 	if err != nil {

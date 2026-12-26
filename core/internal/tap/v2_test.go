@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,8 +13,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -142,8 +145,14 @@ func TestWhistleOperatorsAndCapture(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(mock, "sample.txt"), []byte("file mock"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	symlinked := true
 	if err := os.Symlink(filepath.Join(l.dir, "settings.json"), filepath.Join(mock, "escape.txt")); err != nil {
-		t.Fatal(err)
+		const privilegeNotHeld = syscall.Errno(1314) // ERROR_PRIVILEGE_NOT_HELD
+		if runtime.GOOS != "windows" || !errors.Is(err, privilegeNotHeld) {
+			t.Fatal(err)
+		}
+		t.Log("symlink escape check unavailable without Windows link privileges")
+		symlinked = false
 	}
 	input := Rules{
 		Groups: []RuleGroup{
@@ -177,21 +186,25 @@ func TestWhistleOperatorsAndCapture(t *testing.T) {
 			t.Fatalf("%s: %q", route, got)
 		}
 	}
-	r, err := client.Get("http://unused.invalid/escape")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if body := responseText(r); r.StatusCode != 502 {
-		t.Fatalf("escaped mock root: %s", body)
+	wantFlows := 3
+	if symlinked {
+		wantFlows = 4
+		r, err := client.Get("http://unused.invalid/escape")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body := responseText(r); r.StatusCode != 502 {
+			t.Fatalf("escaped mock root: %s", body)
+		}
 	}
 	var page page
 	deadline := time.Now().Add(3 * time.Second)
-	for len(page.Flows) < 4 && time.Now().Before(deadline) {
+	for len(page.Flows) < wantFlows && time.Now().Before(deadline) {
 		l.call("GET", "/api/flows?kind=matched", nil, &page)
 		time.Sleep(time.Millisecond)
 	}
-	if len(page.Flows) != 4 {
-		t.Fatalf("captured %d flows", len(page.Flows))
+	if len(page.Flows) != wantFlows {
+		t.Fatalf("captured %d flows, want %d", len(page.Flows), wantFlows)
 	}
 	caseFlow := page.Flows[slices.IndexFunc(page.Flows, func(s Summary) bool { return strings.HasPrefix(s.Path, "/case") })]
 	if len(caseFlow.MatchedRules) != 6 || caseFlow.MatchedRules[0].Group != "forward" || caseFlow.MatchedRules[2].Group != "mock" {
@@ -217,6 +230,18 @@ func TestWhistleOperatorsAndCapture(t *testing.T) {
 	}
 	if !strings.Contains(content, "event: flow") {
 		t.Fatalf("unexpected SSE: %s", content)
+	}
+}
+
+func TestMockRuleVirtualRoot(t *testing.T) {
+	op, err := compileOperation("file:///mock/sub/demo.json", "test", 1, nil)
+	if err != nil || op.value != filepath.Join("sub", "demo.json") {
+		t.Fatalf("virtual mock path = %q, err = %v", op.value, err)
+	}
+	for _, rule := range []string{"file:///mock/../settings.json", "file:///mock//outside"} {
+		if _, err := compileOperation(rule, "test", 1, nil); err == nil {
+			t.Errorf("accepted %q", rule)
+		}
 	}
 }
 
@@ -570,10 +595,7 @@ func TestSettingsPersistenceAndMCP(t *testing.T) {
 	checkMCP(rotated.Token, 200)
 	checkMCP(l.tokens.UI, 401)
 	for _, file := range []string{"settings.json", "tokens.json", "rules.json"} {
-		info, err := os.Stat(filepath.Join(dir, file))
-		if err != nil || info.Mode().Perm() != 0600 {
-			t.Fatalf("%s permissions: %v %v", file, info, err)
-		}
+		checkPrivateFile(t, filepath.Join(dir, file))
 	}
 	l.stop()
 	l = startLocalTap(t, dir)

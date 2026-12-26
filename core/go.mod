@@ -1,4 +1,4 @@
-module github.com/verge-tap/verge-tap/core
+module github.com/zzzgydi/verge-tap/core
 
 go 1.25.0
 

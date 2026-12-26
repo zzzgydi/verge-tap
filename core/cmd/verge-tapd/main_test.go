@@ -5,9 +5,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -95,7 +97,7 @@ func TestSidecarLifecycle(t *testing.T) {
 			reader := bufio.NewReader(stdout)
 			line, err := reader.ReadBytes('\n')
 			if err != nil {
-				t.Fatalf("ready line %q: %v", line, err)
+				t.Fatalf("ready line: %v", err)
 			}
 			var ready struct {
 				Type       string
@@ -157,4 +159,142 @@ func TestSidecarLifecycle(t *testing.T) {
 			}
 		})
 	}
+}
+
+func expectStartupFailure(t *testing.T, cmd *exec.Cmd, code int) {
+	t.Helper()
+	out, err := cmd.Output()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != code {
+		t.Fatalf("expected exit code %d, got %v", code, err)
+	}
+	if len(out) != 0 || len(exitErr.Stderr) == 0 {
+		t.Fatalf("expected only a diagnostic on stderr, got %d stdout bytes and %d stderr bytes", len(out), len(exitErr.Stderr))
+	}
+}
+
+func TestSidecarStartupErrorsAndRecovery(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	t.Run("version flag", func(t *testing.T) {
+		cmd := helper(ctx, "--version")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("--version failed: %v", err)
+		}
+		if got := strings.TrimSpace(string(out)); got != "verge-tapd "+version {
+			t.Fatalf("--version = %q, want %q", got, "verge-tapd "+version)
+		}
+	})
+
+	t.Run("invalid parent pid exits 2 with empty stdout", func(t *testing.T) {
+		cmd := helper(ctx, "--data-dir", t.TempDir(), "--ready-json", "--parent-pid", "0")
+		expectStartupFailure(t, cmd, 2)
+	})
+
+	t.Run("port conflict leaves no runtime file and empty stdout", func(t *testing.T) {
+		occupied, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer occupied.Close()
+		dir := t.TempDir()
+		cmd := helper(ctx, "--data-dir", dir, "--ready-json", "--proxy-addr", occupied.Addr().String(), "--api-addr", "127.0.0.1:0", "--upstream", "direct")
+		expectStartupFailure(t, cmd, 1)
+		if _, err := os.Stat(filepath.Join(dir, "runtime.json")); !os.IsNotExist(err) {
+			t.Fatalf("runtime.json created despite bind failure: %v", err)
+		}
+	})
+
+	t.Run("locked data dir fails cleanly without clobbering active files", func(t *testing.T) {
+		dir := t.TempDir()
+		first := helper(ctx, "--dir", t.TempDir(), "--data-dir", dir, "--ready-json", "--proxy-addr", "127.0.0.1:0", "--api-addr", "127.0.0.1:0", "--upstream", "direct", "--exit-on-stdin-eof")
+		stdin, err := first.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		stdout, err := first.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := first.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = first.Process.Kill(); _ = first.Wait() }()
+		if _, err := bufio.NewReader(stdout).ReadBytes('\n'); err != nil {
+			t.Fatalf("first ready line: %v", err)
+		}
+		origRuntime, err := os.ReadFile(filepath.Join(dir, "runtime.json"))
+		if err != nil {
+			t.Fatalf("expected --data-dir to override --dir: %v", err)
+		}
+
+		second := helper(ctx, "--data-dir", dir, "--ready-json", "--no-runtime-file", "--proxy-addr", "127.0.0.1:0", "--api-addr", "127.0.0.1:0", "--upstream", "direct")
+		expectStartupFailure(t, second, 1)
+		afterRuntime, err := os.ReadFile(filepath.Join(dir, "runtime.json"))
+		if err != nil || !bytes.Equal(origRuntime, afterRuntime) {
+			t.Fatalf("second instance modified active runtime.json: %v", err)
+		}
+		if err := stdin.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := first.Wait(); err != nil {
+			t.Fatalf("first exit: %v", err)
+		}
+	})
+
+	t.Run("stale crash files recover and preserve mcp token", func(t *testing.T) {
+		dir := t.TempDir()
+		const staleUI = "0000000000000000000000000000000000000000000000000000000000000001"
+		const savedMCP = "1111111111111111111111111111111111111111111111111111111111111112"
+		if err := os.WriteFile(filepath.Join(dir, "runtime.json"), []byte(`{"pid":999999,"proxy_addr":"127.0.0.1:1"}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "tokens.json"), []byte(fmt.Sprintf(`{"ui":%q,"mcp":%q}`, staleUI, savedMCP)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "daemon.lock"), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := helper(ctx, "--data-dir", dir, "--ready-json", "--proxy-addr", "127.0.0.1:0", "--api-addr", "127.0.0.1:0", "--upstream", "direct", "--exit-on-stdin-eof")
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+		line, err := bufio.NewReader(stdout).ReadBytes('\n')
+		if err != nil {
+			t.Fatalf("ready line: %v", err)
+		}
+		var ready struct {
+			PID      int    `json:"pid"`
+			UIToken  string `json:"ui_token"`
+			MCPToken string `json:"mcp_token"`
+		}
+		if err := json.Unmarshal(line, &ready); err != nil {
+			t.Fatal(err)
+		}
+		if ready.PID != cmd.Process.Pid || len(ready.UIToken) != 64 || ready.UIToken == staleUI || ready.MCPToken != savedMCP {
+			t.Fatal("crash recovery did not restore MCP, rotate UI credentials and report the new PID")
+		}
+		if err := stdin.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("exit: %v", err)
+		}
+		for _, file := range []string{"runtime.json", "tokens.json"} {
+			if _, err := os.Stat(filepath.Join(dir, file)); !os.IsNotExist(err) {
+				t.Fatalf("%s left behind after exit: %v", file, err)
+			}
+		}
+	})
 }

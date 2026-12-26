@@ -15,6 +15,7 @@ import (
 )
 
 type API struct {
+	version           string
 	control           *controls
 	proxy             *Proxy
 	store             *Store

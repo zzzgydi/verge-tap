@@ -349,13 +349,19 @@ func compileOperation(raw, group string, line int, values map[string]string) (op
 			err = errors.New("proxy requires host:port")
 		}
 	case "file":
-		if value == "" || strings.ContainsRune(value, 0) {
+		// /mock/ is a virtual prefix even on Windows, where it has no drive letter.
+		name, virtual := strings.CutPrefix(value, "/mock/")
+		switch {
+		case value == "" || strings.ContainsRune(value, 0):
 			err = errors.New("file path is required")
-		}
-		if !filepath.IsAbs(value) && !filepath.IsLocal(value) {
+		case virtual:
+			op.value = filepath.FromSlash(name)
+			if !filepath.IsLocal(op.value) {
+				err = errors.New("file must be under the mock directory")
+			}
+		case !filepath.IsAbs(value) && !filepath.IsLocal(value):
 			err = errors.New("file must be under the mock directory")
 		}
-		op.value = value
 	case "break":
 		if value == "" {
 			op.value = "response"

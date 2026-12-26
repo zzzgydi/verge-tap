@@ -15,7 +15,7 @@ Tap 默认使用操作系统的用户配置目录下的 `verge-tap/`，macOS 对
 }
 ~~~
 
-`upstream_kind` 可为 `verge`、`direct` 或 `explicit`。`verge_state` 区分 `runtime`、`profile` 与 `unavailable`。连接令牌存放在同目录的 `tokens.json`，字段 `ui` 和 `mcp` 分别用于桌面端与只读 MCP，文件权限为 `0600`。上游地址只公布协议和主机端口。
+`upstream_kind` 可为 `verge`、`direct` 或 `explicit`。`verge_state` 区分 `runtime`、`profile` 与 `unavailable`。连接令牌存放在同目录的 `tokens.json`，字段 `ui` 和 `mcp` 分别用于桌面端与只读 MCP，在 macOS 和 Linux 上文件权限为 `0600`。Windows 使用所在目录继承的访问控制权限，请使用当前账户专用目录。上游地址只公布协议和主机端口。
 
 Tap 在启动时优先读取 Verge 数据目录下的 `runtime.json`。约定字段如下。
 

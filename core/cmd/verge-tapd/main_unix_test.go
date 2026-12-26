@@ -7,6 +7,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -60,5 +63,42 @@ func TestSidecarExitsWhenNonDirectParentBecomesZombie(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatalf("sidecar did not exit after non-direct parent became zombie; logs=%s", logs.String())
+	}
+}
+
+func TestSidecarSIGTERMAppManagedCleanup(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	dir := t.TempDir()
+	cmd := helper(ctx, "--data-dir", dir, "--ready-json", "--app-managed", "--proxy-addr", "127.0.0.1:0", "--api-addr", "127.0.0.1:0", "--upstream", "direct")
+	var logs bytes.Buffer
+	cmd.Stderr = &logs
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}()
+	if _, err := bufio.NewReader(stdout).ReadBytes('\n'); err != nil {
+		t.Fatalf("ready line: %v, logs=%s", err, logs.String())
+	}
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("sidecar SIGTERM exit: %v, logs=%s", err, logs.String())
+	}
+	for _, file := range []string{"runtime.json", "tokens.json"} {
+		if _, err := os.Stat(filepath.Join(dir, file)); !os.IsNotExist(err) {
+			t.Fatalf("%s left behind after SIGTERM: %v", file, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "mcp-token.json")); err != nil {
+		t.Fatalf("mcp-token.json was not preserved after SIGTERM: %v", err)
 	}
 }

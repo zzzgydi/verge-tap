@@ -144,7 +144,7 @@ func parseUpstream(ctx context.Context, raw string, addresses ...string) (*url.U
 	return u, nil
 }
 
-var mixedPortLine = regexp.MustCompile(`(?m)^mixed-port:[ \t]*['"]?([0-9]{1,5})['"]?[ \t]*(?:#.*)?$`)
+var mixedPortLine = regexp.MustCompile(`(?m)^mixed-port:[ \t]*['"]?([0-9]{1,5})['"]?[ \t]*(?:#.*)?\r?$`)
 
 func localMixed(ctx context.Context, port int, addresses []string) string {
 	if port < 1 || port > 65535 {
@@ -167,9 +167,12 @@ func localMixed(ctx context.Context, port int, addresses []string) string {
 }
 
 func discoverVerge(ctx context.Context, root, override string, addresses ...string) (string, string) {
-	dirs := []string{filepath.Join(root, "Verge"), filepath.Join(root, "verge")}
+	var dirs []string
 	if dir := os.Getenv("VERGE_DATA_DIR"); dir != "" {
-		dirs = append([]string{dir}, dirs...)
+		dirs = append(dirs, dir)
+	}
+	if root != "" {
+		dirs = append(dirs, filepath.Join(root, "Verge"), filepath.Join(root, "verge"))
 	}
 	files := []string{}
 	if override != "" {
@@ -287,7 +290,8 @@ func Run(ctx context.Context, cfg Config) (runErr error) {
 	}
 	configRoot, err := os.UserConfigDir()
 	if err != nil {
-		return err
+		// An explicit data directory still works without a user profile.
+		log.Printf("skipping default Verge directory discovery: %v", err)
 	}
 	control, err := openControls(ctx, dir, configRoot, cfg, addresses)
 	if err != nil {
@@ -328,7 +332,7 @@ func Run(ctx context.Context, cfg Config) (runErr error) {
 	proxy.control = control
 	store.diskLimit.Store(control.settings.Load().StorageMB << 20)
 	api := NewAPI(store, runtime, "", "")
-	api.control, api.proxy = control, proxy
+	api.control, api.proxy, api.version = control, proxy, cfg.Version
 	api.registerControls()
 	lifetime, cancel := context.WithCancel(context.Background())
 	base := func(net.Listener) context.Context { return lifetime }

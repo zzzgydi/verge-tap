@@ -4,12 +4,13 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
 	"syscall"
 
-	"github.com/verge-tap/verge-tap/core/internal/tap"
+	"github.com/zzzgydi/verge-tap/core/internal/tap"
 )
 
 var version = "dev"
@@ -40,7 +41,8 @@ func main() {
 		return
 	}
 	if *exitOnEOF {
-		cfg.ExitOnEOF = os.Stdin
+		// Avoid closing os.Stdin on exit; a blocked console Read on Windows cannot be interrupted by Close.
+		cfg.ExitOnEOF = io.NopCloser(os.Stdin)
 	}
 	if *readyJSON {
 		cfg.ReadyJSON = os.Stdout

@@ -119,7 +119,7 @@ func (a *API) mcp(w http.ResponseWriter, r *http.Request) {
 		default:
 			params.Protocol = "2025-11-25"
 		}
-		value = map[string]any{"protocolVersion": params.Protocol, "capabilities": map[string]any{"tools": struct{}{}}, "serverInfo": map[string]string{"name": "verge-tap", "version": "0.1.0"}}
+		value = map[string]any{"protocolVersion": params.Protocol, "capabilities": map[string]any{"tools": struct{}{}}, "serverInfo": map[string]string{"name": "verge-tap", "version": a.version}}
 	case "ping":
 		value = struct{}{}
 	case "tools/list":

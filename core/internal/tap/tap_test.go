@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -168,6 +169,18 @@ func TestHTTPSMITMALPNAndBypass(t *testing.T) {
 	}
 }
 
+func checkPrivateFile(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Windows exposes the read-only attribute in Mode(), not the file ACL.
+	if !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm() != 0600) {
+		t.Fatalf("unexpected file mode for %s: %v", path, info.Mode())
+	}
+}
+
 func TestCAReuseAndSingleflight(t *testing.T) {
 	dir := t.TempDir()
 	ca, err := OpenCA(dir)
@@ -178,10 +191,7 @@ func TestCAReuseAndSingleflight(t *testing.T) {
 	if err != nil || !again.root.Equal(ca.root) {
 		t.Fatalf("CA did not persist: %v", err)
 	}
-	stat, err := os.Stat(filepath.Join(dir, "ca-identity.pem"))
-	if err != nil || stat.Mode().Perm() != 0600 {
-		t.Fatalf("bad private file permissions: %v %v", stat, err)
-	}
+	checkPrivateFile(t, filepath.Join(dir, "ca-identity.pem"))
 	var wg sync.WaitGroup
 	results := make(chan *tls.Certificate, 32)
 	for range cap(results) {

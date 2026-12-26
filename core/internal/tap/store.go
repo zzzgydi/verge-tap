@@ -149,12 +149,24 @@ type Store struct {
 	notify      chan struct{}
 }
 
+func sqliteDSN(path, rawQuery string) string {
+	slashed := filepath.ToSlash(path)
+	if !strings.HasPrefix(slashed, "/") {
+		slashed = "/" + slashed
+	}
+	return (&url.URL{Scheme: "file", Path: slashed, RawQuery: rawQuery}).String()
+}
+
 func OpenStore(dir string) (*Store, error) {
-	bodyDir := filepath.Join(dir, "bodies")
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	bodyDir := filepath.Join(absDir, "bodies")
 	if err := os.MkdirAll(bodyDir, 0700); err != nil {
 		return nil, err
 	}
-	dsn := (&url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Join(dir, "flows.sqlite")), RawQuery: "_pragma=busy_timeout(3000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)"}).String()
+	dsn := sqliteDSN(filepath.Join(absDir, "flows.sqlite"), "_pragma=busy_timeout(3000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)")
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
