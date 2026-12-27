@@ -3,7 +3,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import release_core as release
 
@@ -29,27 +29,72 @@ class ReleaseTest(unittest.TestCase):
 
     def test_verge_assets(self):
         names = [line.split()[1] for line in self.sums.read_text().splitlines()]
-        self.assertEqual(names, [
-            "verge-tapd-0.1.1-rc.1-darwin-arm64.tar.gz",
-            "verge-tapd-0.1.1-rc.1-linux-amd64.tar.gz",
-            "verge-tapd-0.1.1-rc.1-linux-arm64.tar.gz",
-            "verge-tapd-0.1.1-rc.1-windows-amd64.zip",
-            "verge-tapd-0.1.1-rc.1-windows-arm64.zip",
-        ])
+        platforms = {
+            "android": ["arm64"],
+            "darwin": ["amd64", "arm64"],
+            "freebsd": ["amd64", "arm64"],
+            "linux": ["386", "amd64", "armv5", "armv6", "armv7", "arm64",
+                      "loong64", "ppc64le", "riscv64", "s390x"],
+            "openbsd": ["amd64", "arm64"],
+            "windows": ["386", "amd64", "arm64"],
+        }
+        expected = []
+        for system, arches in platforms.items():
+            ext = "zip" if system == "windows" else "tar.gz"
+            expected.extend(f"verge-tapd-0.1.1-rc.1-{system}-{arch}.{ext}" for arch in arches)
+        self.assertCountEqual(names, expected)
         (self.directory / "verge-tapd-0.1.0-linux-amd64.tar.gz").touch()
         with patch.object(release, "smoke") as smoke, patch("platform.system", return_value="Linux"), \
                 patch("platform.machine", return_value="x86_64"):
             release.verify(self.directory, self.version)
             smoke.assert_called_once()
 
-    def test_windows_native_archive_selection(self):
-        for machine, target in [("ARM64", "windows-arm64"), ("AMD64", "windows-amd64")]:
-            with self.subTest(machine=machine), patch("platform.system", return_value="Windows"), \
-                    patch("platform.machine", return_value=machine), \
-                    patch.object(release, "smoke", side_effect=lambda exe, _: self.assertEqual(
-                        exe.read_bytes(), target.encode())) as smoke:
-                release.verify(self.directory, self.version, require_native=True)
-                smoke.assert_called_once()
+    def test_target_selection(self):
+        for system, machine, target in [
+            ("Windows", "ARM64", "windows-arm64"),
+            ("Windows", "AMD64", "windows-amd64"),
+            ("Windows", "x86", "windows-386"),
+            ("Darwin", "x86_64", "darwin-amd64"),
+            ("Linux", "i686", "linux-386"),
+            ("Linux", "armv5tel", "linux-armv5"),
+            ("Linux", "armv6l", "linux-armv6"),
+            ("Linux", "armv7l", "linux-armv7"),
+            ("Linux", "loongarch64", "linux-loong64"),
+            ("FreeBSD", "amd64", "freebsd-amd64"),
+            ("OpenBSD", "aarch64", "openbsd-arm64"),
+            ("Android", "arm64-v8a", "android-arm64"),
+        ]:
+            with self.subTest(target=target), patch("platform.system", return_value=system), \
+                    patch("platform.machine", return_value=machine):
+                self.assertEqual(release.host_target(), target)
+
+    def test_arm_build_settings(self):
+        for level in "567":
+            self.assertEqual(release.build_settings(f"linux-armv{level}"), {
+                "GOOS": "linux", "GOARCH": "arm", "GOARM": level, "CGO_ENABLED": "0",
+            })
+        self.assertEqual(release.build_settings("linux-arm64")["GOARCH"], "arm64")
+
+    def test_extra_smoke(self):
+        seen = []
+        with patch.object(release, "host_target", return_value="windows-amd64"), \
+                patch.object(release, "smoke", side_effect=lambda exe, _: seen.append(exe.read_bytes())):
+            release.verify(self.directory, self.version, require_native=True,
+                           also_smoke=["windows-386", "windows-amd64"])
+        self.assertCountEqual(seen, [b"windows-amd64", b"windows-386"])
+
+    @patch("release_core.time.sleep")
+    def test_windows_cleanup(self, sleep):
+        locked = PermissionError()
+        locked.winerror = 5
+        exe = Mock()
+        exe.unlink.side_effect = [locked, None]
+        release.remove_windows_exe(exe)
+        sleep.assert_called_once()
+        self.assertEqual(exe.unlink.call_count, 2)
+        exe.unlink.side_effect = locked
+        with self.assertRaises(PermissionError):
+            release.remove_windows_exe(exe)
 
     def test_require_native(self):
         with patch("platform.machine", return_value="unsupported"):

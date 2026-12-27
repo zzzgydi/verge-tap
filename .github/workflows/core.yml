@@ -3,6 +3,7 @@ name: Core release checks
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -15,7 +16,7 @@ env:
 jobs:
   package:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -25,8 +26,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
+      - name: Match release tag to core version
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(cat core/VERSION)"
       - run: python3 -B -m unittest discover -s scripts -p 'test_*.py'
-      - run: python3 -B scripts/release_core.py build --require-native
+      - run: python3 -B scripts/release_core.py build --require-native --also-smoke linux-386
       - uses: actions/upload-artifact@v7
         with:
           name: verge-tapd-candidate
@@ -60,7 +64,7 @@ jobs:
         with:
           name: verge-tapd-candidate
           path: dist/core/
-      - run: python -B scripts/release_core.py verify --require-native
+      - run: python -B scripts/release_core.py verify --require-native ${{ matrix.os == 'windows-2025' && '--also-smoke windows-386' || '' }}
       - if: runner.os == 'macOS'
         working-directory: core
         run: |

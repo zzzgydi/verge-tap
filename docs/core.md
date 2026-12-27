@@ -4,7 +4,22 @@
 
 ## 安装与试用
 
-按操作系统和 CPU 选择归档。macOS Apple Silicon 选 `darwin-arm64`，Linux 选 `linux-amd64` 或 `linux-arm64`，Windows x64 选 `windows-amd64`，Windows ARM64 选 `windows-arm64`。用同一版本的 `SHA256SUMS.txt` 核对下载文件的 SHA-256 后解压。macOS 用 `shasum -a 256 <归档>`，Linux 用 `sha256sum <归档>`，Windows 用 PowerShell 的 `Get-FileHash <归档> -Algorithm SHA256`。
+v0.1.0 只分发命令行内核。按操作系统和 CPU 选择 `verge-tapd-<版本>-<目标>`。Windows 使用 `.zip`，其他系统使用 `.tar.gz`。
+
+| 系统 | 归档文件名中的目标 |
+| --- | --- |
+| macOS | Apple Silicon 选 `darwin-arm64`，Intel 选 `darwin-amd64` |
+| Windows | x64 选 `windows-amd64`，ARM64 选 `windows-arm64`，32 位 x86 选 `windows-386` |
+| Linux x86 | `linux-amd64`、`linux-386` |
+| Linux ARM | `linux-arm64`、`linux-armv7`、`linux-armv6`、`linux-armv5` |
+| 其他 Linux | `linux-loong64`、`linux-ppc64le`、`linux-riscv64`、`linux-s390x` |
+| FreeBSD | `freebsd-amd64`、`freebsd-arm64` |
+| OpenBSD | `openbsd-amd64`、`openbsd-arm64` |
+| Android | `android-arm64` 命令行程序，需在允许执行二进制文件的环境中使用，不含 APK |
+
+`amd64` 适用于 Intel 和 AMD 的 x86-64 处理器，`386` 需要 SSE2。ARM 请按系统位数与指令集选择。CI 在 macOS ARM64、Linux x64 / ARM64 和 Windows x64 / ARM64 上原生运行成品。其他目标提供交叉编译包，使用前请在目标设备验证。macOS ARM64 默认使用临时签名，Intel 版默认未签名，均未公证。
+
+用同一版本的 `SHA256SUMS.txt` 核对下载文件的 SHA-256 后解压。macOS 用 `shasum -a 256 <归档>`，Linux 用 `sha256sum <归档>`，Windows 用 PowerShell 的 `Get-FileHash <归档> -Algorithm SHA256`。
 
 在解压目录运行以下命令，Windows 将 `./verge-tapd` 换成 `.\verge-tapd.exe`。
 

@@ -83,11 +83,21 @@ make verify-core
 # On Linux, sha256sum -c SHA256SUMS.txt also works.
 ```
 
-- **Separate release cycle**: Core version is managed in `core/VERSION`. Test a release candidate with `make release-core VERSION=0.1.0-rc.1` and pass the same `VERSION` to `make verify-core`.
-- **Outputs**: Runs Go module checks, `go vet`, and race tests, then writes three `.tar.gz` archives (`darwin-arm64`, `linux-amd64`, `linux-arm64`), two `.zip` archives (`windows-amd64`, `windows-arm64`), and `SHA256SUMS.txt` under `dist/core/<version>/`. Archives include usage notes, protocol docs, and `LICENSE`. Filenames omit the leading `v`.
-- **Verification**: `make verify-core` validates all five archives and runs the matching binary on the host (testing version output, sidecar startup, MCP, certificate download, HTTP capture, clearing, and shutdown). On Windows, run `python -B scripts/release_core.py verify`.
-- **CI & Publishing**: GitHub Actions runs **Core release checks** (`.github/workflows/core.yml`) across macOS `arm64`, Linux `amd64`/`arm64`, and Windows `amd64`/`arm64` using the same candidate archives. After checks pass, publish the five archives and `SHA256SUMS.txt`. For Verge discovery, tag as `vX.Y.Z`, mark as latest, and verify GitHub asset digests.
-- **macOS signing**: The Go linker applies an ad-hoc signature by default. Set `SIGN_IDENTITY` on macOS to sign the standalone binary; notarization is a separate step. After signing or repackaging, regenerate checksums and re-verify on each target.
+The release version comes from `core/VERSION`. To try a candidate, pass `VERSION=0.1.0-rc.1` to both make commands. The desktop version and NSH are independent.
+
+The build verifies Go modules, runs `go vet` and race tests, then checks the Go build settings of every executable. The [target list](core.md) covers 18 Go OS/architecture pairs, with separate Linux ARMv5, ARMv6 and ARMv7 builds. The pinned SQLite dependencies and the pure-Go linker limit which entries from `go tool dist list` can build. Keep the list in `scripts/release_core.py` explicit so any missing build fails the release.
+
+Each version directory contains 17 tarballs, 3 Windows ZIPs and `SHA256SUMS.txt`. Each archive contains the daemon, license and reference docs. Archive names omit the leading `v`.
+
+`make verify-core` checks all digests and archive contents, then starts the host binary in normal and temporary modes. On Windows use `python -B scripts/release_core.py verify`. For compatible binaries, add one or more `--also-smoke` arguments, for example `python3 -B scripts/release_core.py verify --require-native --also-smoke linux-386` on x86-64 Linux with 32-bit support.
+
+### Publishing the standalone core
+
+1. Check that the release tag matches `v` followed by the contents of `core/VERSION`. The **Core release checks** workflow runs on main, pull requests, version tags and manual dispatch. It has read-only repository access and never publishes a release.
+2. Wait for the entire workflow on the tagged commit to pass. Linux x64 builds the candidate. The same archives run on Linux x64 and ARM64, macOS ARM64, and Windows x64 and ARM64. The x64 jobs also exercise the corresponding 32-bit x86 executables.
+3. Download `verge-tapd-candidate`, check the manifest and publish exactly the archives listed in it plus `SHA256SUMS.txt`. Exclude desktop artifacts and the outer CI artifact ZIP. For Verge discovery, use a stable `vX.Y.Z` tag, mark the release as latest and compare GitHub asset digests with the manifest.
+
+The default macOS ARM64 binary has a Go linker ad-hoc signature. The Intel binary is unsigned. To sign both on macOS, set `SIGN_IDENTITY` when building. Notarization is separate. Regenerate and verify the final archives after any signing changes.
 
 ---
 
