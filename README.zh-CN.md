@@ -1,96 +1,69 @@
+<div align="center">
+
 # Verge Tap
 
-[English](README.md) · **简体中文**
+**一站式调试本地 HTTP/HTTPS、SSE 与 WebSocket 流量。**
 
-Verge Tap 是本地 HTTP/HTTPS 抓包工具。Go 守护进程负责代理和保存记录，NSH 桌面端用来查找请求、查看正文和导出 cURL。检测到 Verge 的 mixed-port 后，可让请求经 Verge 出站。
+纯 Go 本地抓包内核（`verge-tapd`）与可选原生 macOS 桌面端，既可独立使用，也可作为 [Verge](https://github.com/zzzgydi/verge) 的内嵌抓包引擎运行。
 
-## 独立内核
+[English](README.md) · [完整文档](#文档导航) · [下载发布版](https://github.com/zzzgydi/verge-tap/releases) · [MIT 许可证](LICENSE)
 
-只需要代理、抓包或 Sidecar 时，可直接使用 [verge-tapd](docs/core.md)。参见 [启动参数、HTTP/SSE 与 MCP](docs/tapd-api.md)。从源码运行只需 Go 1.25+。
+[![Core](https://img.shields.io/badge/Core-Go%201.25%2B%20(CGO__ENABLED%3D0)-00ADD8?logo=go)](docs/core.md)
+[![Platforms](https://img.shields.io/badge/macOS%20%7C%20Linux%20%7C%20Windows-Standalone%20Core-4b5563)](docs/core.md)
+[![Desktop](https://img.shields.io/badge/Desktop-macOS%20(NSH%200.11)-black?logo=apple)](docs/development.md)
+[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-~~~sh
+</div>
+
+---
+
+## 核心特性
+
+- **实时 HTTP/HTTPS、SSE 与 WebSocket 抓包** — 按主机动态签发证书进行 HTTP/1.1 与 HTTP/2 解密，实时增量捕获 SSE 事件流与双向 WebSocket 帧，自动解压 gzip / deflate / Brotli / Zstandard，记录阶段耗时并支持导出 cURL。
+- **Whistle 风格规则、断点与发包器** — 按规则组与命名值管理本地文件映射、正文 Mock、请求/响应头改写、模拟延迟、状态码覆盖与地址重写，内置请求/响应交互式断点与重放发包器。
+- **纯 Go 零 CGO 内核与原生桌面端** — `verge-tapd` 以 `CGO_ENABLED=0` 交叉编译并内置 SQLite WAL 存储，覆盖 macOS（`arm64`）、Linux（`amd64`/`arm64`）与 Windows（`amd64`）；既可纯命令行运行，也可搭配基于 NSH 构建的原生 macOS 桌面端（支持浅色 / 深色主题）。
+- **Verge 联动与 Sidecar 托管** — 自动发现本机运行中的 [Verge](https://github.com/zzzgydi/verge) 混合端口（`--upstream auto`）经代理出站，支持证书固定/mTLS 域名直通、宿主结构化生命周期协议（`--ready-json`）与隔离临时抓包模式（`--temporary-capture`）。
+- **局域网与手机抓包** — 支持在指定本机私有 IPv4 上开放代理监听（`--lan-host`），手机或局域网设备通过 `http://tap.local/` 或桌面端二维码即可快速下载安装 CA 证书。
+- **内置只读本地 MCP Server** — 仅监听回环地址的 `POST /mcp` JSON-RPC 服务（6 个只读工具），默认只返回脱敏元数据，可通过 `--mcp-allow-content` 显式开启有界、脱敏的按需内容读取。
+
+---
+
+## 获取与运行
+
+### 独立内核（`verge-tapd`）
+
+前往 [GitHub Releases](https://github.com/zzzgydi/verge-tap/releases) 下载对应平台归档（`darwin-arm64`、`linux-amd64`、`linux-arm64` 或 `windows-amd64`），或使用 Go 1.25+ 从源码构建：
+
+```sh
 make build
 ./bin/verge-tapd --upstream direct
-~~~
+```
 
-### 按需诊断
+### 桌面端（macOS）
 
-先用 `tap_list_flows` 定位请求，再用 `tap_wait_events` 等待响应正文或 SSE 事件。响应头到达、正文首字节、SSE 注释和首个事件是不同的观测点。它们不能直接说明客户端何时显示了文本。
+待正式版发布后可从 [GitHub Releases](https://github.com/zzzgydi/verge-tap/releases) 下载 `Verge-Tap-<version>-darwin-<arch>.dmg`，或安装 Go 1.25+ 与 [NSH CLI 0.11](https://nsh.dev/docs/installation.md) 本地运行：
 
-独立 MCP 默认只提供元数据。若需要分析业务内容，启动时显式加上 `--mcp-allow-content`。已授权客户端可用 `tap_inspect_flow` 指定一条流和需要的部位，分段读取脱敏内容。未选中的部位不会返回，连续读取无需逐次确认。脱敏后的内容仍可能包含业务数据。详见[按需读取协议](docs/mcp-inspect.md)。
-
-宿主可使用 `--temporary-capture` 复用本地 CA，并将会话数据、配置和规则放入隔离目录。该模式关闭独立 MCP，正常退出时删除临时目录。Verge 负责选择目标、管理时限和记录审计信息。
-
-## 桌面端
-
-安装 Go 1.25 或更新版本和 NSH CLI 0.11。NSH 使用自带的原生 Rust 运行时。安装方法见 [NSH 官方文档](https://nsh.dev/docs/installation.md)。
-
-~~~sh
+```sh
 make dev
-~~~
+```
 
-也可以分开启动。桌面端会读取守护进程写入的本机连接信息。
+> 若尚未发布预编译版本，或需要查看 HTTPS 证书配置、完整启动参数与多平台发版步骤，请参见 [开发与发布指南](docs/development.md)。请妥善保管本地 CA 私钥（`ca-identity.pem`）与令牌文件，仅限当前个人账户访问。
 
-~~~sh
-make build
-./bin/verge-tapd --upstream auto
-~~~
+---
 
-~~~sh
-make app
-~~~
+## 文档导航
 
-复制窗口顶部的代理地址，将测试客户端的 HTTP 和 HTTPS 代理指向该地址。以下命令可生成一条 HTTP 记录。
-
-~~~sh
-curl --proxy http://127.0.0.1:8787 http://example.com/
-~~~
-
-抓取 HTTPS 时，使用窗口「CA 证书」里的路径，在要抓包的客户端导入 `ca-cert.pem`，或通过 cURL 的 `--cacert` 仅为本次请求加载。根私钥保存在同目录的 `ca-identity.pem`。请保留在自己的账户下。
-
-| 选项 | 用法 |
+| 文档 | 内容说明 |
 | --- | --- |
-| `--version` | 显示守护进程版本。 |
-| `--proxy-port 8787` | 指定代理端口。使用 `0` 自动分配。 |
-| `--api-port 0` | 指定控制端口。默认自动分配。 |
-| `--upstream auto` | 自动检测 Verge。可改用 `direct` 或指定 `http://` / `https://` 上游。 |
-| `--bypass api.example.com,*.pinned.example` | 对固定证书或 mTLS 域名使用原始 CONNECT 隧道。 |
-| `--bypass-file hosts.txt` | 每行一个直通域名，可用 `#` 添加注释。 |
-| `--dir PATH` | 指定配置与抓包目录。自定义目录可用 `VERGE_TAP_API`（地址）和 `VERGE_TAP_TOKEN`（`tokens.json` 的 `ui` 字段）让桌面端连接。 |
+| [开发与发布指南](docs/development.md) | 桌面端联调、常用启动参数、HTTPS 证书试用、独立内核与 macOS 桌面端打包校验 |
+| [独立内核使用说明](docs/core.md) | 下载校验 SHA-256、独立启动试用与 Agent 诊断要点 |
+| [宿主与控制面契约](docs/tapd-api.md) | Sidecar 握手协议、HTTP 控制面、SSE/WS 实时事件、流诊断与 6 个 MCP 工具 |
+| [MCP 按需内容读取](docs/mcp-inspect.md) | `--mcp-allow-content` 权限边界、`tap_inspect_flow` 入参与脱敏保障 |
+| [架构设计](docs/architecture.md) | 代理转发链路、SQLite WAL 存储、正文上限与控制面鉴权 |
+| [Verge 运行状态协议](docs/runtime.md) | `runtime.json`、`tokens.json` 与 Verge `mixed-port` 自动发现约定 |
 
-验证命令为 `make test` 和 `make check`。如果 NSH 未加入 `PATH`，可以通过 `make dev NSH=/path/to/nsh` 指定它。
+---
 
-## 独立内核发布
+## 许可证
 
-在 macOS 或 Linux 使用支持 race 检测的 Go 工具链、C 编译器和 Python 3.10+。内核本身使用 `CGO_ENABLED=0` 交叉编译。无需 NSH。
-
-~~~sh
-make release-core
-make verify-core
-(cd "dist/core/$(cat core/VERSION)" && shasum -a 256 -c SHA256SUMS.txt)  # Linux 可用 sha256sum -c SHA256SUMS.txt
-~~~
-
-- 默认版本由 `core/VERSION` 管理。可用 `make release-core VERSION=0.1.0-rc.1` 试包，复验时传相同的 `VERSION`。内核和桌面端独立发版。
-- 打包先运行模块校验、`go vet` 和 race 测试，再生成 `dist/core/<版本>/` 下的三个 tar.gz、一个 ZIP 和 `SHA256SUMS.txt`。内含使用说明、协议与许可证。归档文件名不带版本前缀 v。
-- `make verify-core` 校验四包的摘要与布局，并在匹配的平台启动解包后的程序，验证版本、Sidecar、MCP、证书下载、HTTP 抓包、清空与退出。Windows 可运行 `python -B scripts/release_core.py verify`。
-- GitHub Actions 的 Core release checks 会用同一组候选包跑 macOS arm64、Linux amd64/arm64 和 Windows amd64。只上传 CI 产物。确认全部通过再发布四个原始归档和摘要文件。供 Verge 发现的正式版须使用 `vX.Y.Z` 标签，设为 latest，并检查 GitHub 资产摘要。
-- macOS 默认使用 Go 链接器的临时签名。可在 Mac 上传入 `SIGN_IDENTITY` 为独立程序签名；脚本不办理公证。若重新签名或重新封装，须用最终归档重新生成摘要并在目标平台复验。
-
-## macOS 桌面端发布
-
-在 macOS 上使用 Go、NSH 0.11 和 Xcode Command Line Tools 执行以下命令。发布前会运行 Go race 测试、`go vet` 和 `nsh check`。
-
-~~~sh
-make release
-make release VERSION=0.2.0 SIGN_IDENTITY="Developer ID Application: Example (TEAMID)"
-shasum -a 256 -c dist/SHA256SUMS.txt
-~~~
-
-- `VERSION` 默认读取 `app/nsh.json` 中的版本。预发布后缀用于归档文件名和 `verge-tapd --version`，macOS App 的显示版本使用数字部分。
-- `SIGN_IDENTITY` 默认以 `-` 进行 ad hoc 签名，适合本机使用。向其他用户分发时，使用 Developer ID 签名，并另行对 App 或 DMG 公证。
-- `SKIP_TESTS=1` 可在本机调试打包时跳过前置校验。
-- 将 1024×1024 PNG 放在 `app/assets/icon.png` 即可替换 App 图标。缺少该文件时使用系统默认图标。
-
-`dist/` 包含可直接双击的 `Verge Tap.app`、带有 `Applications` 快捷方式的压缩 DMG、独立的 `verge-tapd` CLI 归档和 `SHA256SUMS.txt`。App 会复用已有的守护进程，或在启动时拉起内置版本并在退出时停止它。依然可以用 `make package` 在 `app/.nsh/out/` 生成供外部守护进程使用的试用包。
-
-[架构与 API](docs/architecture.md)　[Verge 运行状态协议](docs/runtime.md)　[MIT 许可证](LICENSE)
+基于 [MIT 许可证](LICENSE) 开源。

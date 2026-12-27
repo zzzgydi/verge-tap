@@ -24,4 +24,4 @@ Go 独占 SQLite 和正文文件。转发线程只向有界队列放入最多 32
 
 列表返回同一个读事务中的 `flows`、`next_cursor` 和 `commit_seq`。首屏显示后，使用该序号跟进 SSE。`flow` 表示流摘要的首次提交或最终更新，`cursor` 表示过滤条件之外的提交进度。收到 `reset` 时重取首屏，适用于清空、过期或缺失超过 1,000 个提交的情况。
 
-`POST /mcp` 提供 MCP JSON-RPC 流式 HTTP 的 JSON 响应模式。使用独立 MCP 令牌调用 `tap_status`、`tap_list_flows`、`tap_get_flow` 和 `tap_search_flows`。返回值按白名单生成，仅包含脱敏元数据。正文、完整 URL、Cookie、凭证头和原始响应头留在受独立令牌保护的控制面。
+`POST /mcp` 提供 MCP JSON-RPC 流式 HTTP 的 JSON 响应模式。使用独立 MCP 令牌调用只读工具 `tap_status`、`tap_list_flows`、`tap_get_flow`、`tap_search_flows`、`tap_wait_events` 和 `tap_inspect_flow`。默认按白名单仅返回脱敏元数据；启动时显式传入 `--mcp-allow-content` 后，已授权客户端方可通过 `tap_inspect_flow` 按需读取有界、脱敏后的流内容（详见 [MCP 按需内容读取](mcp-inspect.md)）。原始正文、完整未脱敏凭证头与写操作留在受独立 UI 令牌保护的控制面。

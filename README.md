@@ -1,96 +1,69 @@
+<div align="center">
+
 # Verge Tap
 
-**English** · [简体中文](README.zh-CN.md)
+**Inspect, mock, and debug local HTTP/HTTPS, SSE, and WebSocket traffic.**
 
-Verge Tap is a local HTTP and HTTPS capture proxy. The Go daemon records traffic, and the NSH desktop app lets you search requests, inspect bodies, and export cURL commands. When the daemon detects Verge's mixed port, it can route outbound requests through Verge.
+A pure-Go local capture proxy (`verge-tapd`) with an optional native macOS desktop app — built to run standalone or as an embedded sidecar for [Verge](https://github.com/zzzgydi/verge).
 
-## Standalone core
+[简体中文](README.zh-CN.md) · [Documentation](#documentation) · [Releases](https://github.com/zzzgydi/verge-tap/releases) · [MIT License](LICENSE)
 
-Run [verge-tapd](docs/core.md) as a standalone proxy or an embedded sidecar. Building from source requires Go 1.25 or later. See the [CLI, HTTP, SSE, and MCP reference](docs/tapd-api.md) for the full interface.
+[![Core](https://img.shields.io/badge/Core-Go%201.25%2B%20(CGO__ENABLED%3D0)-00ADD8?logo=go)](docs/core.md)
+[![Platforms](https://img.shields.io/badge/macOS%20%7C%20Linux%20%7C%20Windows-Standalone%20Core-4b5563)](docs/core.md)
+[![Desktop](https://img.shields.io/badge/Desktop-macOS%20(NSH%200.11)-black?logo=apple)](docs/development.md)
+[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-~~~sh
+</div>
+
+---
+
+## Features
+
+- **Live HTTP/HTTPS, SSE & WebSocket Capture** — Dynamic per-host TLS interception (HTTP/1.1 & HTTP/2), incremental Server-Sent Events and bidirectional WebSocket frame capture, automatic gzip/deflate/Brotli/Zstandard decoding, phase timings, and cURL export.
+- **Whistle-Style Rules, Breakpoints & Composer** — Organize rule groups and named values to map local files, mock response bodies, modify headers, inject delays, override status codes, or rewrite URLs, alongside interactive request/response breakpoints and a built-in request composer.
+- **Pure-Go Core & Native Desktop App** — `verge-tapd` cross-compiles with `CGO_ENABLED=0` and embedded SQLite WAL storage for macOS (`arm64`), Linux (`amd64`/`arm64`), and Windows (`amd64`); pair it with the optional native macOS desktop viewer (NSH, Light & Dark themes) or run headless.
+- **Verge Integration & Sidecar Mode** — Auto-detects a running [Verge](https://github.com/zzzgydi/verge) instance's mixed port (`--upstream auto`), supports domain bypass for certificate pinning/mTLS, structured host sidecar lifecycle (`--ready-json`), and isolated temporary capture sessions (`--temporary-capture`).
+- **Mobile & LAN Capture** — Optionally listen on a private IPv4 address (`--lan-host`) and download the local CA certificate on phones or LAN devices from `http://tap.local/` (with an in-app QR code).
+- **Read-Only Local MCP Server** — Loopback `POST /mcp` JSON-RPC server (6 read-only tools) exposing redacted flow metadata by default, with explicit `--mcp-allow-content` opt-in for bounded, redacted on-demand inspection.
+
+---
+
+## Getting Started
+
+### Standalone Core (`verge-tapd`)
+
+Download the archive for your platform (`darwin-arm64`, `linux-amd64`, `linux-arm64`, or `windows-amd64`) from [GitHub Releases](https://github.com/zzzgydi/verge-tap/releases), or build from source with Go 1.25+:
+
+```sh
 make build
 ./bin/verge-tapd --upstream direct
-~~~
+```
 
-### On-demand diagnostics
+### Desktop App (macOS)
 
-Find a request with `tap_list_flows`, then use `tap_wait_events` to wait for body bytes or an SSE event. Response headers, the first body byte, SSE comments, and the first event are separate observations. They cannot tell you when a client displayed text.
+Download `Verge-Tap-<version>-darwin-<arch>.dmg` from [GitHub Releases](https://github.com/zzzgydi/verge-tap/releases) once published, or run locally with Go 1.25+ and [NSH CLI 0.11](https://nsh.dev/docs/installation.md):
 
-Standalone MCP exposes metadata by default. To inspect business data, start the daemon with `--mcp-allow-content`. Authorized clients can call `tap_inspect_flow` for one flow and select the sections they need. The daemon returns bounded, redacted pages, omits unselected sections, and requires no per-page confirmation. Redacted output may still contain business data. See the [inspection protocol](docs/mcp-inspect.md).
-
-Hosts can use `--temporary-capture` to reuse the local CA while isolating session data, settings, and rules. This mode disables standalone MCP and removes the temporary directory on normal exit. Verge manages targets, expiry, and auditing.
-
-## Desktop app
-
-Install Go 1.25 or later and [NSH CLI 0.11](https://nsh.dev/docs/installation.md). NSH includes its native Rust runtime.
-
-~~~sh
+```sh
 make dev
-~~~
+```
 
-You can also start the daemon and app in separate terminals. The app reads local connection details written by the daemon.
+> If no prebuilt release is published yet—or for HTTPS CA setup, CLI options, and release packaging—see [Development & Releases](docs/development.md). Keep your local CA private key (`ca-identity.pem`) and token files restricted to your own user account.
 
-~~~sh
-make build
-./bin/verge-tapd --upstream auto
-~~~
+---
 
-~~~sh
-make app
-~~~
+## Documentation
 
-Copy the proxy address from the top of the window and set it as the test client's HTTP and HTTPS proxy. For a sample HTTP request, run
-
-~~~sh
-curl --proxy http://127.0.0.1:8787 http://example.com/
-~~~
-
-For HTTPS capture, find `ca-cert.pem` in the app's CA certificate panel. Import it into the test client or use cURL's `--cacert` for a single request. Keep the root private key, `ca-identity.pem`, in the same directory and accessible only to your account.
-
-| Option | Purpose |
+| Guide | What's inside |
 | --- | --- |
-| `--version` | Print the daemon version. |
-| `--proxy-port 8787` | Set the proxy port. Use `0` to pick a free port. |
-| `--api-port 0` | Set the control port. The default picks a free port. |
-| `--upstream auto` | Detect Verge automatically. Use `direct` or an explicit `http://` or `https://` upstream to override it. |
-| `--bypass api.example.com,*.pinned.example` | Use an unmodified CONNECT tunnel for certificate pinning or mTLS. |
-| `--bypass-file hosts.txt` | Read one bypass host per line. Use `#` for comments. |
-| `--dir PATH` | Choose a settings and capture directory. For a custom location, set `VERGE_TAP_API` to the API address and `VERGE_TAP_TOKEN` to the `ui` field in `tokens.json` when starting the app. |
+| [Development & Releases](docs/development.md) | Desktop dev setup, CLI options, HTTPS CA quick test, core & macOS release builds, verification |
+| [Standalone Core Guide](docs/core.md) | Downloading, SHA-256 verification, standalone usage, and agent diagnostics |
+| [CLI, HTTP/SSE & MCP Reference](docs/tapd-api.md) | Sidecar handshake, HTTP control plane, live SSE/WS events, streaming diagnostics, and 6 MCP tools |
+| [MCP On-Demand Inspection](docs/mcp-inspect.md) | `--mcp-allow-content` security boundaries, `tap_inspect_flow` schema, pagination, and redaction |
+| [Architecture](docs/architecture.md) | Proxy pipeline, SQLite WAL storage, body limits, and control-plane authentication |
+| [Verge Runtime Protocol](docs/runtime.md) | `runtime.json`, `tokens.json`, and automatic Verge `mixed-port` discovery |
 
-Run `make test` and `make check` to verify the code and desktop build. If NSH is outside your `PATH`, use `make dev NSH=/path/to/nsh`.
+---
 
-## Standalone core releases
+## License
 
-Use macOS or Linux with a race-enabled Go toolchain, a C compiler, and Python 3.10 or later. The core cross-compiles with `CGO_ENABLED=0`. NSH is optional for core builds.
-
-~~~sh
-make release-core
-make verify-core
-(cd "dist/core/$(cat core/VERSION)" && shasum -a 256 -c SHA256SUMS.txt)  # Linux also supports sha256sum -c SHA256SUMS.txt
-~~~
-
-- The core and desktop app have separate release cycles. The core version comes from `core/VERSION`. To test a candidate, run `make release-core VERSION=0.1.0-rc.1` and pass the same `VERSION` to verification.
-- Packaging checks Go modules, runs `go vet` and race tests, then writes three tar.gz archives, one ZIP, and `SHA256SUMS.txt` to `dist/core/<version>/`. Archives include usage notes, protocol documentation, and the license. Filenames omit the leading `v`.
-- `make verify-core` checks all four archives and runs the matching binary on the host. It exercises version reporting, sidecar startup, MCP, certificate download, HTTP capture, clearing, and shutdown. On Windows use `python -B scripts/release_core.py verify`.
-- GitHub Actions runs **Core release checks** on macOS arm64, Linux amd64 and arm64, and Windows amd64 using the same artifacts. After all checks pass, publish the original archives and checksum file. For Verge discovery, use a `vX.Y.Z` tag, mark the release as latest, and verify the GitHub asset digests.
-- The Go linker applies an ad hoc signature on macOS. Set `SIGN_IDENTITY` on a Mac to sign the standalone binary. Notarization is a separate step. After signing or repackaging, regenerate checksums and verify the final archives on each target.
-
-## macOS desktop releases
-
-Install Go, NSH 0.11, and Xcode Command Line Tools on macOS. Packaging starts with Go race tests, `go vet`, and `nsh check`.
-
-~~~sh
-make release
-make release VERSION=0.2.0 SIGN_IDENTITY="Developer ID Application: Example (TEAMID)"
-shasum -a 256 -c dist/SHA256SUMS.txt
-~~~
-
-- `VERSION` defaults to the value in `app/nsh.json`. Prerelease suffixes appear in archive names and `verge-tapd --version`. The macOS app displays the numeric version.
-- `SIGN_IDENTITY` defaults to `-` for local ad hoc signing. For distribution, sign with Developer ID and notarize the app or DMG separately.
-- Use `SKIP_TESTS=1` to skip preflight checks while debugging packaging locally.
-- Place a 1024×1024 PNG at `app/assets/icon.png` to override the system icon.
-
-The `dist/` directory contains `Verge Tap.app`, a compressed DMG with an Applications shortcut, a standalone `verge-tapd` CLI archive, and `SHA256SUMS.txt`. The app reuses a running daemon or starts the bundled daemon and stops it on exit. Use `make package` to build a test app under `app/.nsh/out/` that connects to an external daemon.
-
-[Architecture and API](docs/architecture.md) · [Verge runtime protocol](docs/runtime.md) · [MIT license](LICENSE)
+Released under the [MIT License](LICENSE).
