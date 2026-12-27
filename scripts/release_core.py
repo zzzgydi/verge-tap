@@ -19,7 +19,7 @@ from smoke_core import smoke
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "core"
 GO = os.getenv("GO") or "go"
-TARGETS = ("darwin-arm64", "linux-amd64", "linux-arm64", "windows-amd64")
+TARGETS = ("darwin-arm64", "linux-amd64", "linux-arm64", "windows-amd64", "windows-arm64")
 DOCS = ("LICENSE", "docs/tapd-api.md", "docs/runtime.md", "docs/core.md", "docs/mcp-inspect.md")
 
 
@@ -89,7 +89,7 @@ def checksums(directory, version):
 
 def verify(directory, version, *, require_native=False):
     if (directory / "SHA256SUMS.txt").read_bytes() != checksums(directory, version):
-        raise ValueError("SHA256SUMS.txt does not match the four expected archives")
+        raise ValueError("SHA256SUMS.txt does not match the expected archives")
     machine = platform.machine().lower()
     arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(machine, machine)
     host = f"{platform.system().lower()}-{arch}"

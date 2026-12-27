@@ -17,7 +17,7 @@ class ReleaseTest(unittest.TestCase):
         self.directory = Path(tmp.name)
         self.archives = []
         for target in release.TARGETS:
-            binary = self.directory / ("verge-tapd.exe" if target == "windows-amd64" else "verge-tapd")
+            binary = self.directory / ("verge-tapd.exe" if target.startswith("windows-") else "verge-tapd")
             binary.write_bytes(target.encode())
             archive = self.directory / release.archive_name(self.version, target)
             release.pack(archive, binary)
@@ -34,12 +34,22 @@ class ReleaseTest(unittest.TestCase):
             "verge-tapd-0.1.1-rc.1-linux-amd64.tar.gz",
             "verge-tapd-0.1.1-rc.1-linux-arm64.tar.gz",
             "verge-tapd-0.1.1-rc.1-windows-amd64.zip",
+            "verge-tapd-0.1.1-rc.1-windows-arm64.zip",
         ])
         (self.directory / "verge-tapd-0.1.0-linux-amd64.tar.gz").touch()
         with patch.object(release, "smoke") as smoke, patch("platform.system", return_value="Linux"), \
                 patch("platform.machine", return_value="x86_64"):
             release.verify(self.directory, self.version)
             smoke.assert_called_once()
+
+    def test_windows_native_archive_selection(self):
+        for machine, target in [("ARM64", "windows-arm64"), ("AMD64", "windows-amd64")]:
+            with self.subTest(machine=machine), patch("platform.system", return_value="Windows"), \
+                    patch("platform.machine", return_value=machine), \
+                    patch.object(release, "smoke", side_effect=lambda exe, _: self.assertEqual(
+                        exe.read_bytes(), target.encode())) as smoke:
+                release.verify(self.directory, self.version, require_native=True)
+                smoke.assert_called_once()
 
     def test_require_native(self):
         with patch("platform.machine", return_value="unsupported"):

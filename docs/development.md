@@ -84,9 +84,9 @@ make verify-core
 ```
 
 - **Separate release cycle**: Core version is managed in `core/VERSION`. Test a release candidate with `make release-core VERSION=0.1.0-rc.1` and pass the same `VERSION` to `make verify-core`.
-- **Outputs**: Runs Go module checks, `go vet`, and race tests, then writes three `.tar.gz` archives (`darwin-arm64`, `linux-amd64`, `linux-arm64`), one `.zip` archive (`windows-amd64`), and `SHA256SUMS.txt` under `dist/core/<version>/`. Archives include usage notes, protocol docs, and `LICENSE`. Filenames omit the leading `v`.
-- **Verification**: `make verify-core` validates all four archives and runs the matching binary on the host (testing version output, sidecar startup, MCP, certificate download, HTTP capture, clearing, and shutdown). On Windows, run `python -B scripts/release_core.py verify`.
-- **CI & Publishing**: GitHub Actions runs **Core release checks** (`.github/workflows/core.yml`) across macOS `arm64`, Linux `amd64`/`arm64`, and Windows `amd64` using the same candidate archives. After checks pass, publish the four archives and `SHA256SUMS.txt`. For Verge discovery, tag as `vX.Y.Z`, mark as latest, and verify GitHub asset digests.
+- **Outputs**: Runs Go module checks, `go vet`, and race tests, then writes three `.tar.gz` archives (`darwin-arm64`, `linux-amd64`, `linux-arm64`), two `.zip` archives (`windows-amd64`, `windows-arm64`), and `SHA256SUMS.txt` under `dist/core/<version>/`. Archives include usage notes, protocol docs, and `LICENSE`. Filenames omit the leading `v`.
+- **Verification**: `make verify-core` validates all five archives and runs the matching binary on the host (testing version output, sidecar startup, MCP, certificate download, HTTP capture, clearing, and shutdown). On Windows, run `python -B scripts/release_core.py verify`.
+- **CI & Publishing**: GitHub Actions runs **Core release checks** (`.github/workflows/core.yml`) across macOS `arm64`, Linux `amd64`/`arm64`, and Windows `amd64`/`arm64` using the same candidate archives. After checks pass, publish the five archives and `SHA256SUMS.txt`. For Verge discovery, tag as `vX.Y.Z`, mark as latest, and verify GitHub asset digests.
 - **macOS signing**: The Go linker applies an ad-hoc signature by default. Set `SIGN_IDENTITY` on macOS to sign the standalone binary; notarization is a separate step. After signing or repackaging, regenerate checksums and re-verify on each target.
 
 ---

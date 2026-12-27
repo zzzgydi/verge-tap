@@ -21,7 +21,7 @@ A pure-Go local capture proxy (`verge-tapd`) with an optional native macOS deskt
 
 - **Live HTTP/HTTPS, SSE & WebSocket Capture** — Dynamic per-host TLS interception (HTTP/1.1 & HTTP/2), incremental Server-Sent Events and bidirectional WebSocket frame capture, automatic gzip/deflate/Brotli/Zstandard decoding, phase timings, and cURL export.
 - **Whistle-Style Rules, Breakpoints & Composer** — Organize rule groups and named values to map local files, mock response bodies, modify headers, inject delays, override status codes, or rewrite URLs, alongside interactive request/response breakpoints and a built-in request composer.
-- **Pure-Go Core & Native Desktop App** — `verge-tapd` cross-compiles with `CGO_ENABLED=0` and embedded SQLite WAL storage for macOS (`arm64`), Linux (`amd64`/`arm64`), and Windows (`amd64`); pair it with the optional native macOS desktop viewer (NSH, Light & Dark themes) or run headless.
+- **Pure-Go Core & Native Desktop App** — `verge-tapd` cross-compiles with `CGO_ENABLED=0` and embedded SQLite WAL storage for macOS (`arm64`), Linux (`amd64`/`arm64`), and Windows (`amd64`/`arm64`); pair it with the optional native macOS desktop viewer (NSH, Light & Dark themes) or run headless.
 - **Verge Integration & Sidecar Mode** — Auto-detects a running [Verge](https://github.com/zzzgydi/verge) instance's mixed port (`--upstream auto`), supports domain bypass for certificate pinning/mTLS, structured host sidecar lifecycle (`--ready-json`), and isolated temporary capture sessions (`--temporary-capture`).
 - **Mobile & LAN Capture** — Optionally listen on a private IPv4 address (`--lan-host`) and download the local CA certificate on phones or LAN devices from `http://tap.local/` (with an in-app QR code).
 - **Read-Only Local MCP Server** — Loopback `POST /mcp` JSON-RPC server (6 read-only tools) exposing redacted flow metadata by default, with explicit `--mcp-allow-content` opt-in for bounded, redacted on-demand inspection.
@@ -32,7 +32,7 @@ A pure-Go local capture proxy (`verge-tapd`) with an optional native macOS deskt
 
 ### Standalone Core (`verge-tapd`)
 
-Download the archive for your platform (`darwin-arm64`, `linux-amd64`, `linux-arm64`, or `windows-amd64`) from [GitHub Releases](https://github.com/zzzgydi/verge-tap/releases), or build from source with Go 1.25+:
+Download the archive for your platform (`darwin-arm64`, `linux-amd64`, `linux-arm64`, `windows-amd64`, or `windows-arm64`) from [GitHub Releases](https://github.com/zzzgydi/verge-tap/releases), or build from source with Go 1.25+:
 
 ```sh
 make build

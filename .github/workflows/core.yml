@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, ubuntu-24.04-arm, windows-2025]
+        os: [macos-26, ubuntu-24.04-arm, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -50,6 +50,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
+      - name: Check native Windows ARM64 toolchain
+        if: matrix.os == 'windows-11-arm'
+        shell: pwsh
+        run: |
+          if ((go env GOARCH) -ne 'arm64') { throw 'Expected ARM64 Go' }
+          if ((python -c "import platform; print(platform.machine())") -ne 'ARM64') { throw 'Expected ARM64 Python' }
       - uses: actions/download-artifact@v8
         with:
           name: verge-tapd-candidate

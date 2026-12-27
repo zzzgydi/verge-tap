@@ -4,7 +4,7 @@
 
 ## 安装与试用
 
-按操作系统和 CPU 选择归档。macOS Apple Silicon 选 `darwin-arm64`，Linux 选 `linux-amd64` 或 `linux-arm64`，Windows x64 选 `windows-amd64`。用同一版本的 `SHA256SUMS.txt` 核对下载文件的 SHA-256 后解压。macOS 用 `shasum -a 256 <归档>`，Linux 用 `sha256sum <归档>`，Windows 用 PowerShell 的 `Get-FileHash <归档> -Algorithm SHA256`。
+按操作系统和 CPU 选择归档。macOS Apple Silicon 选 `darwin-arm64`，Linux 选 `linux-amd64` 或 `linux-arm64`，Windows x64 选 `windows-amd64`，Windows ARM64 选 `windows-arm64`。用同一版本的 `SHA256SUMS.txt` 核对下载文件的 SHA-256 后解压。macOS 用 `shasum -a 256 <归档>`，Linux 用 `sha256sum <归档>`，Windows 用 PowerShell 的 `Get-FileHash <归档> -Algorithm SHA256`。
 
 在解压目录运行以下命令，Windows 将 `./verge-tapd` 换成 `.\verge-tapd.exe`。
 
