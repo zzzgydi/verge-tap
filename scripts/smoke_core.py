@@ -34,14 +34,22 @@ def request(address, path, token=None, expected=200, method="GET", payload=None)
         conn.close()
 
 
-def capture(ready):
+def capture(ready, temporary):
     proxy, api, token = ready["proxy_addr"], ready["api_addr"], ready["ui_token"]
     request(api, "/api/status", expected=401)
-    request(api, "/api/status", token)
-    init = request(api, "/mcp", ready["mcp_token"], method="POST",
-                   payload=b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}')
-    if json.loads(init)["result"]["serverInfo"]["version"] != ready["version"]:
-        raise RuntimeError("MCP and Sidecar versions differ")
+    status = json.loads(request(api, "/api/status", token))
+    if temporary:
+        if not ready.get("temporary_capture") or not status.get("temporary_capture"):
+            raise RuntimeError("daemon did not enter temporary capture mode")
+        if ready.get("mcp_token") or status["capture_count"] != 0:
+            raise RuntimeError("temporary session exposed MCP credentials or existing flows")
+        request(api, "/mcp", token, expected=401, method="POST",
+                payload=b'{"jsonrpc":"2.0","id":1,"method":"ping"}')
+    else:
+        init = request(api, "/mcp", ready["mcp_token"], method="POST",
+                       payload=b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}')
+        if json.loads(init)["result"]["serverInfo"]["version"] != ready["version"]:
+            raise RuntimeError("MCP and Sidecar versions differ")
     if request(proxy, "http://tap.local/ca.pem") != Path(ready["ca_cert_path"]).read_bytes():
         raise RuntimeError("CA download mismatch")
     # HTTPServer reverse-resolves the bind address, which can outlast the smoke timeout.
@@ -74,6 +82,9 @@ def capture(ready):
                                   payload=json.dumps(selection).encode()))
     if response["response_body"]["text"] != "tap-smoke" or "path" in response:
         raise RuntimeError("unexpected inspection selection")
+    if temporary:
+        # Leave the captured body on disk so shutdown must clean up a nonempty session.
+        return
     call = {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
             "params": {"name": "tap_inspect_flow", "arguments": selection}}
     denied = json.loads(request(api, "/mcp", ready["mcp_token"], method="POST",
@@ -95,9 +106,16 @@ def capture(ready):
 def smoke(exe, version):
     if subprocess.check_output([exe, "--version"], timeout=10).strip() != f"verge-tapd {version}".encode():
         raise RuntimeError("version mismatch")
+    smoke_session(exe, version, temporary=False)
+    smoke_session(exe, version, temporary=True)
+
+
+def smoke_session(exe, version, temporary):
     with tempfile.TemporaryDirectory() as tmp:
         args = [exe, "--data-dir", tmp, "--proxy-port", "0", "--api-port", "0",
                 "--upstream", "direct", "--ready-json", "--exit-on-stdin-eof"]
+        if temporary:
+            args.extend(["--temporary-capture", "--no-runtime-file"])
         with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
             timer = threading.Timer(30, proc.kill)  # Also bound the initial pipe read on Windows.
             timer.start()
@@ -108,7 +126,7 @@ def smoke(exe, version):
                 ready = json.loads(line)
                 if (ready["type"], ready["version"], ready["pid"]) != ("ready", version, proc.pid):
                     raise RuntimeError("invalid ready handshake")
-                capture(ready)
+                capture(ready, temporary)
                 proc.stdin.close()
                 if proc.wait(timeout=10) != 0:
                     raise RuntimeError("unclean exit after stdin EOF")
@@ -118,3 +136,5 @@ def smoke(exe, version):
                     proc.kill()
         if any((Path(tmp) / name).exists() for name in ("runtime.json", "tokens.json")):
             raise RuntimeError("session files leaked after exit")
+        if temporary and any(Path(tmp).glob(".temporary-capture-*")):
+            raise RuntimeError("temporary capture data leaked after exit")

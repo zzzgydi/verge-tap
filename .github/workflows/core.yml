@@ -54,7 +54,7 @@ jobs:
         if: matrix.os == 'windows-11-arm'
         shell: pwsh
         run: |
-          if ((go env GOARCH) -ne 'arm64') { throw 'Expected ARM64 Go' }
+          if ((go env GOHOSTARCH) -ne 'arm64' -or (go env GOARCH) -ne 'arm64') { throw 'Expected ARM64 Go' }
           if ((python -c "import platform; print(platform.machine())") -ne 'ARM64') { throw 'Expected ARM64 Python' }
       - uses: actions/download-artifact@v8
         with:
