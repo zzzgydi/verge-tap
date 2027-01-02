@@ -41,7 +41,7 @@ make build
 
 ### Desktop App (macOS)
 
-v0.1.0 ships the standalone core only. To run the desktop app locally, install Go 1.25+ and [NSH CLI 0.11](https://nsh.dev/docs/installation.md) and run the following command.
+The current release ships the standalone core only. To run the desktop app locally, install Go 1.25+ and [NSH CLI 0.11](https://nsh.dev/docs/installation.md) and run the following command.
 
 ```sh
 make dev

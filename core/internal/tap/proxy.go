@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -171,6 +172,33 @@ func (c *bufferedConn) CloseWrite() error {
 	return c.Conn.Close()
 }
 
+// Let crypto/tls parse fragmented ClientHellos without sending its alerts to
+// the client. The real TLS endpoint must receive every byte, including read-ahead.
+type helloProbe struct{ net.Conn }
+
+func (helloProbe) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func (c *bufferedConn) hasServerName(ctx context.Context) (bool, error) {
+	if err := c.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		return false, err
+	}
+	var prefix bytes.Buffer
+	probe := helloProbe{&bufferedConn{c.Conn, io.TeeReader(c.reader, &prefix)}}
+	done := errors.New("ClientHello received")
+	var named bool
+	server := tls.Server(probe, &tls.Config{
+		GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+			named = hello.ServerName != ""
+			return nil, done
+		},
+	})
+	if err := server.HandshakeContext(ctx); !errors.Is(err, done) {
+		return false, err
+	}
+	c.reader = io.MultiReader(&prefix, c.reader)
+	return named, c.SetReadDeadline(time.Time{})
+}
+
 func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 	target := r.Host
 	host, port, err := net.SplitHostPort(target)
@@ -196,18 +224,16 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	bypass := p.isBypass(host)
+	_, ipErr := netip.ParseAddr(host)
+	ipTarget := ipErr == nil
 	var remote net.Conn
 	var cert *tls.Certificate
 	if bypass {
 		remote, err = p.openTunnel(r.Context(), target)
 		if err == nil {
 			defer remote.Close()
-			if !p.track(remote) {
-				return
-			}
-			defer p.untrack(remote)
 		}
-	} else {
+	} else if !ipTarget {
 		cert, err = p.ca.certificate(host)
 	}
 	if err != nil {
@@ -241,7 +267,31 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		prefix = io.MultiReader(bytes.NewReader(pre), conn)
 	}
 	client := &bufferedConn{conn, prefix}
-	if bypass {
+	if !bypass && ipTarget {
+		// A CONNECT IP cannot establish a domain identity. Preserve the
+		// original TLS session and destination without resolving the SNI.
+		named, err := client.hasServerName(r.Context())
+		if err != nil {
+			return
+		}
+		if named {
+			remote, err = p.openTunnel(r.Context(), target)
+			if err != nil {
+				return
+			}
+			defer remote.Close()
+		} else {
+			cert, err = p.ca.certificate(host)
+			if err != nil {
+				return
+			}
+		}
+	}
+	if remote != nil {
+		if !p.track(remote) {
+			return
+		}
+		defer p.untrack(remote)
 		tunnel(client, remote)
 		return
 	}

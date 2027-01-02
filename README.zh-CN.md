@@ -41,7 +41,7 @@ make build
 
 ### 桌面端（macOS）
 
-v0.1.0 仅发布独立内核。若要在本地运行桌面端，请安装 Go 1.25+ 与 [NSH CLI 0.11](https://nsh.dev/docs/installation.md)，然后执行以下命令。
+当前版本仅发布独立内核。若要在本地运行桌面端，请安装 Go 1.25+ 与 [NSH CLI 0.11](https://nsh.dev/docs/installation.md)，然后执行以下命令。
 
 ```sh
 make dev

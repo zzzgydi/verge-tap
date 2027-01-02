@@ -123,6 +123,66 @@ func TestHTTPProxyHeadersAndTrailers(t *testing.T) {
 	}
 }
 
+func TestIPConnectWithServerNamePreservesOriginTLS(t *testing.T) {
+	for _, tc := range []struct {
+		name, address string
+		upstream      bool
+		bypass        []string
+	}{
+		{"ipv4-excluded", "127.0.0.1:0", false, []string{"*.example.com"}},
+		{"ipv4-no-exclusion", "127.0.0.1:0", true, nil},
+		{"ipv6-excluded", "[::1]:0", true, []string{"relay.example.com"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listener, err := net.Listen("tcp", tc.address)
+			if err != nil {
+				if strings.HasPrefix(tc.address, "[") {
+					t.Skipf("IPv6 loopback unavailable: %v", err)
+				}
+				t.Fatal(err)
+			}
+			const name = "relay.example.com"
+			origin := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.TLS.ServerName != name || r.Host != name {
+					t.Errorf("unexpected SNI or Host: %q %q", r.TLS.ServerName, r.Host)
+				}
+				fmt.Fprint(w, "origin")
+			}))
+			origin.Listener.Close()
+			origin.Listener = listener
+			origin.StartTLS()
+			defer origin.Close()
+			var upstream *url.URL
+			if tc.upstream {
+				upstream = startLoopbackConnectProxy(t, 0, 0)
+			}
+			store, ca, proxy := rig(t, nil, upstream, tc.bypass...)
+			roots := x509.NewCertPool()
+			roots.AddCert(origin.Certificate())
+			roots.AddCert(ca.root)
+			tr := &http.Transport{Proxy: http.ProxyURL(proxy), TLSClientConfig: &tls.Config{ServerName: name, RootCAs: roots}}
+			defer tr.CloseIdleConnections()
+			req, err := http.NewRequest(http.MethodGet, origin.URL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Host = name
+			res, err := (&http.Client{Transport: tr, Timeout: 5 * time.Second}).Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			data, err := io.ReadAll(res.Body)
+			if err != nil || string(data) != "origin" || !res.TLS.PeerCertificates[0].Equal(origin.Certificate()) {
+				t.Fatalf("expected unchanged origin response and certificate: %q, %v", data, err)
+			}
+			if len(getPage(t, store, 0).Flows) != 0 || ca.cached(mustURL(t, origin.URL).Hostname()) != nil {
+				t.Fatal("IP tunnel with domain SNI was captured or issued a local certificate")
+			}
+		})
+	}
+}
+
 func TestHTTPSMITMALPNAndBypass(t *testing.T) {
 	origin := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, r.Proto) }))
 	origin.EnableHTTP2 = true
